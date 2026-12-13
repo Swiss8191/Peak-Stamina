@@ -1,18 +1,20 @@
 package com.peakstamina.client.gui;
 
+import java.util.Arrays;
+import java.util.Stack;
+import java.util.function.Consumer;
+
+import org.lwjgl.glfw.GLFW;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.peakstamina.client.gui.CustomIconRegistry.CustomIcon;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
-
-import java.util.Arrays;
-import java.util.Stack;
-import java.util.function.Consumer;
 
 public class CustomIconStudioScreen extends Screen {
 
@@ -73,15 +75,18 @@ public class CustomIconStudioScreen extends Screen {
         this.clearWidgets();
         net.minecraft.client.gui.Font f = Minecraft.getInstance().font;
 
-        // Dynamically shrink cell size if screen height is too small
-        CELL_PX = Math.min(14, (this.height - 40) / CANVAS_SIZE);
-        if (CELL_PX < 6) CELL_PX = 6; 
+        int cellFromHeight = (this.height - 40) / CANVAS_SIZE;
+        int cellFromWidth  = (this.width - 270) / CANVAS_SIZE;
+        CELL_PX = Math.min(14, Math.min(cellFromHeight, cellFromWidth));
+        if (CELL_PX < 4) CELL_PX = 4;
         CANVAS_PX = CANVAS_SIZE * CELL_PX;
 
         canvasX = this.width / 2 - (CANVAS_PX / 2);
         canvasY = Math.max(15, this.height / 2 - (CANVAS_PX / 2));
 
-        panelHeight = Math.max(CANVAS_PX, 215);
+        int idealPanelH = Math.max(CANVAS_PX, 215);
+        int maxAvailH = Math.max(140, this.height - 30);
+        panelHeight = Math.min(idealPanelH, maxAvailH);
         int panelY = canvasY + (CANVAS_PX / 2) - (panelHeight / 2);
 
         leftPanelX = canvasX - 120;

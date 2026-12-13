@@ -16,10 +16,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.neoforged.fml.ModList;
-import net.neoforged.neoforge.capabilities.Capabilities;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +34,7 @@ public class WeightHandler {
 
     @FunctionalInterface
     public interface CustomWeightProvider {
-        double getWeight(Player player, ItemStack stack, double baseHeuristic, int currentDepth);
+        double getWeight(net.minecraft.core.HolderLookup.Provider registries, ItemStack stack, double baseHeuristic, int currentDepth);
     }
 
     private static class NbtWeightPath {
@@ -54,15 +52,16 @@ public class WeightHandler {
     public static double calculateTotalWeight(Player player) {
         double totalWeight = 0.0;
         double baseHeuristic = StaminaConfig.COMMON.autoWeightBase.get();
+        net.minecraft.core.HolderLookup.Provider registries = player.registryAccess();
 
         for (ItemStack stack : player.getInventory().items) {
-            totalWeight += getRecursiveStackWeight(player, stack, baseHeuristic, 0);
+            totalWeight += getRecursiveStackWeight(registries, stack, baseHeuristic, 0);
         }
         for (ItemStack stack : player.getInventory().armor) {
-            totalWeight += getRecursiveStackWeight(player, stack, baseHeuristic, 0);
+            totalWeight += getRecursiveStackWeight(registries, stack, baseHeuristic, 0);
         }
         for (ItemStack stack : player.getInventory().offhand) {
-            totalWeight += getRecursiveStackWeight(player, stack, baseHeuristic, 0);
+            totalWeight += getRecursiveStackWeight(registries, stack, baseHeuristic, 0);
         }
 
         if (ModList.get().isLoaded("curios")) {
@@ -72,11 +71,11 @@ public class WeightHandler {
         return totalWeight;
     }
 
-    public static double getRecursiveStackWeight(Player player, ItemStack stack, double baseHeuristic, int depth) {
+    public static double getRecursiveStackWeight(net.minecraft.core.HolderLookup.Provider registries, ItemStack stack, double baseHeuristic, int depth) {
         if (stack.isEmpty()) return 0.0;
 
         for (CustomWeightProvider provider : CUSTOM_PROVIDERS) {
-            double customW = provider.getWeight(player, stack, baseHeuristic, depth);
+            double customW = provider.getWeight(registries, stack, baseHeuristic, depth);
             if (customW >= 0) return customW;
         }
 
@@ -95,9 +94,9 @@ public class WeightHandler {
             if (list != null) {
                 for (int i = 0; i < list.size(); i++) {
                     CompoundTag itemTag = list.getCompound(i);
-                    ItemStack subStack = ItemStack.parseOptional(player.registryAccess(), itemTag);
+                    ItemStack subStack = ItemStack.parseOptional(registries, itemTag);
                     if (!subStack.isEmpty()) {
-                        contentWeight.updateAndGet(v -> v + getRecursiveStackWeight(player, subStack, baseHeuristic, depth + 1));
+                        contentWeight.updateAndGet(v -> v + getRecursiveStackWeight(registries, subStack, baseHeuristic, depth + 1));
                     }
                 }
                 return weight + contentWeight.get();
@@ -107,16 +106,16 @@ public class WeightHandler {
         net.minecraft.world.item.component.ItemContainerContents container = stack.get(net.minecraft.core.component.DataComponents.CONTAINER);
         if (container != null) {
             for (ItemStack subStack : container.nonEmptyItems()) {
-                contentWeight.updateAndGet(v -> v + getRecursiveStackWeight(player, subStack, baseHeuristic, depth + 1));
+                contentWeight.updateAndGet(v -> v + getRecursiveStackWeight(registries, subStack, baseHeuristic, depth + 1));
             }
             if (contentWeight.get() > 0) return weight + contentWeight.get();
         }
 
         net.minecraft.world.item.component.BundleContents bundle = stack.get(net.minecraft.core.component.DataComponents.BUNDLE_CONTENTS);
         if (bundle != null) {
-            bundle.itemCopyStream().forEach(subStack -> {
-                contentWeight.updateAndGet(v -> v + getRecursiveStackWeight(player, subStack, baseHeuristic, depth + 1));
-            });
+            for (ItemStack subStack : bundle.items()) {
+                contentWeight.updateAndGet(v -> v + getRecursiveStackWeight(registries, subStack, baseHeuristic, depth + 1));
+            }
             if (contentWeight.get() > 0) return weight + contentWeight.get();
         }
 
@@ -125,7 +124,7 @@ public class WeightHandler {
             for (int i = 0; i < handler.getSlots(); i++) {
                 ItemStack subStack = handler.getStackInSlot(i);
                 if (!subStack.isEmpty()) {
-                    contentWeight.updateAndGet(v -> v + getRecursiveStackWeight(player, subStack, baseHeuristic, depth + 1));
+                    contentWeight.updateAndGet(v -> v + getRecursiveStackWeight(registries, subStack, baseHeuristic, depth + 1));
                 }
             }
         }
@@ -138,9 +137,9 @@ public class WeightHandler {
                 ListTag list = bet.getList("Items", Tag.TAG_COMPOUND);
                 for (int i = 0; i < list.size(); i++) {
                     CompoundTag itemTag = list.getCompound(i);
-                    ItemStack subStack = ItemStack.parseOptional(player.registryAccess(), itemTag);
+                    ItemStack subStack = ItemStack.parseOptional(registries, itemTag);
                     if (!subStack.isEmpty()) {
-                        contentWeight.updateAndGet(v -> v + getRecursiveStackWeight(player, subStack, baseHeuristic, depth + 1));
+                        contentWeight.updateAndGet(v -> v + getRecursiveStackWeight(registries, subStack, baseHeuristic, depth + 1));
                     }
                 }
                 if (contentWeight.get() > 0) return weight + contentWeight.get();
@@ -154,9 +153,9 @@ public class WeightHandler {
                     ListTag list = stackTag.getList(key, Tag.TAG_COMPOUND);
                     for (int i = 0; i < list.size(); i++) {
                         CompoundTag itemTag = list.getCompound(i);
-                        ItemStack subStack = ItemStack.parseOptional(player.registryAccess(), itemTag);
+                        ItemStack subStack = ItemStack.parseOptional(registries, itemTag);
                         if (!subStack.isEmpty()) {
-                            contentWeight.updateAndGet(v -> v + getRecursiveStackWeight(player, subStack, baseHeuristic, depth + 1));
+                            contentWeight.updateAndGet(v -> v + getRecursiveStackWeight(registries, subStack, baseHeuristic, depth + 1));
                         }
                     }
                 }
@@ -195,7 +194,7 @@ public class WeightHandler {
                     for(int i = 0; i < itemHandler.getSlots(); i++) {
                         ItemStack stack = itemHandler.getStackInSlot(i);
                         if(!stack.isEmpty()) {
-                            weightRef[0] += getRecursiveStackWeight(player, stack, baseHeuristic, 0);
+                            weightRef[0] += getRecursiveStackWeight(player.registryAccess(), stack, baseHeuristic, 0);
                         }
                     }
                 });

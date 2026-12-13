@@ -20,6 +20,8 @@ public class StaminaLists {
 
     public static class Lists {
 
+        public ModConfigSpec.ConfigValue<String> configVersion;
+
         private static final List<String> DEFAULT_ITEM_COSTS = Arrays.asList(
                 "minecraft:crossbow;TICK;0.5",
                 "minecraft:trident;TICK;0.5",
@@ -56,7 +58,8 @@ public class StaminaLists {
 
         private static final List<String> DEFAULT_ITEM_COST_TAGS = Arrays.asList(
                 "c:tools/bows;TICK;0.5",
-                "c:tools/shield;TICK;0.2;BLOCK;2.0;0.8"
+                "c:tools/shield;TICK;0.2;BLOCK;2.0;0.8",
+                "swordblockingmechanics:can_perform_sword_blocking;TICK;0.15;BLOCK;1.5;0.6"
         );
 
         private static final List<String> DEFAULT_CONSUMABLES = Arrays.asList(
@@ -113,7 +116,12 @@ public class StaminaLists {
                 "minecraft:generic.movement_speed;-0.10;2",
                 "minecraft:generic.attack_speed;-0.15;2",
                 "minecraft:generic.attack_damage;-0.15;2",
-                "minecraft:slowness;0;30"
+                "EFFECT;minecraft:slowness;0;30"
+        );
+
+        private static final List<String> DEFAULT_FULL_STAMINA_BUFFS = Arrays.asList(
+                "minecraft:generic.movement_speed;0.05;2",
+                "minecraft:generic.attack_speed;0.05;2"
         );
 
         private static final List<String> DEFAULT_UNIVERSAL_PENALTIES = Arrays.asList(
@@ -263,6 +271,7 @@ public class StaminaLists {
         public ModConfigSpec.ConfigValue<List<? extends String>> itemCosts;
         public ModConfigSpec.ConfigValue<List<? extends String>> itemCostTags;
         public ModConfigSpec.ConfigValue<List<? extends String>> customExhaustionPenalties;
+        public ModConfigSpec.ConfigValue<List<? extends String>> customFullStaminaBuffs;
         public ModConfigSpec.ConfigValue<List<? extends String>> infiniteStaminaEffects;
         public ModConfigSpec.ConfigValue<List<? extends String>> universalPenalties;
         public ModConfigSpec.ConfigValue<List<? extends String>> universalBuffs;
@@ -279,6 +288,9 @@ public class StaminaLists {
         public ModConfigSpec.DoubleValue shieldExpParryMult;
         public ModConfigSpec.DoubleValue shieldExpParryBonus;
 
+        public ModConfigSpec.DoubleValue swordBlockingParryMult;
+        public ModConfigSpec.DoubleValue swordBlockingParryBonus;
+
         public ModConfigSpec.ConfigValue<java.util.List<? extends String>> wallJumpActionCosts;
         public ModConfigSpec.DoubleValue speedBoostExtraLvl1;
         public ModConfigSpec.DoubleValue speedBoostExtraLvl2;
@@ -286,6 +298,7 @@ public class StaminaLists {
         public ModConfigSpec.BooleanValue dropOnEmptyWallCling;
 
         public Lists(ModConfigSpec.Builder builder) {
+            configVersion = builder.comment("Internal version of the config. DO NOT CHANGE.").define("configVersion", "0.0.0");
             initOtherLists(builder);
             initWeightLists(builder);
             initItemCosts(builder);
@@ -341,6 +354,17 @@ public class StaminaLists {
                     " Note: The mod automatically refreshes the potion effect every 10 ticks (0.5 secs) anything above that value will be a lingering penalty after they regain enough stamina.",
                     " "
             ).defineList("customExhaustionPenalties", DEFAULT_EXHAUSTION_PENALTIES, obj -> obj instanceof String);
+
+            customFullStaminaBuffs = builder.comment(
+                    " List of Attribute Buffs or Potion Effects to apply when Stamina is completely full (100%).",
+                    " Format: \"AttributeRegistryName;Amount;Operation\"",
+                    " Operations: 0 = ADDITION (Flat number), 1 = MULTIPLY_BASE, 2 = MULTIPLY_TOTAL (Percentage)",
+                    " ",
+                    " You can also apply Potion Effects.",
+                    " Format: \"EffectRegistryName;Amplifier;DurationTicks\"",
+                    " Example: \"minecraft:speed;0;30\" (Speed 1 for 1.5 seconds)",
+                    " "
+            ).defineList("customFullStaminaBuffs", DEFAULT_FULL_STAMINA_BUFFS, obj -> obj instanceof String);
             builder.pop();
         }
 
@@ -595,6 +619,16 @@ public class StaminaLists {
             shieldExpParryBonus = builder.comment(" Flat amount of Bonus Stamina (Yellow Bar) to grant when successfully parrying.",
                     " Set to 0.0 to disable.")
                     .defineInRange("shieldExpParryBonus", 15.0, 0.0, 100.0);
+            builder.pop();
+
+            builder.push("Sword Blocking Mechanics Compatibility");
+            swordBlockingParryMult = builder.comment(" Multiplier for the stamina block cost when successfully parrying with a sword.",
+                    " 0.0 = Free parry, 0.5 = Half stamina cost, 1.0 = Normal block cost.")
+                    .defineInRange("swordBlockingParryMult", 0.0, 0.0, 10.0);
+
+            swordBlockingParryBonus = builder.comment(" Flat amount of Bonus Stamina (Yellow Bar) to grant when successfully parrying with a sword.",
+                    " Set to 0.0 to disable.")
+                    .defineInRange("swordBlockingParryBonus", 10.0, 0.0, 100.0);
             builder.pop();
 
             builder.push("WallJump Compatibility");

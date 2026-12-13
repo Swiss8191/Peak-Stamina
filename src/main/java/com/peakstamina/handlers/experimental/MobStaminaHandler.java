@@ -3,8 +3,8 @@ package com.peakstamina.handlers.experimental;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.peakstamina.peakStaminaMod;
 import com.peakstamina.config.ExperimentalConfig;
+import com.peakstamina.peakStaminaMod;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;

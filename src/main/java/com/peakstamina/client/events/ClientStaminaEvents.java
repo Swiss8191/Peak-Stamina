@@ -39,6 +39,7 @@ public class ClientStaminaEvents {
     private static final String ICON_WEIGHT = "CUSTOM:Weight";
 
     private static float displayedStamina = 100.0f;
+    private static float displayedMaxStamina = 100.0f;
     private static float displayedBonusStamina = 0.0f;
     private static float displayedPenalty = 0.0f;
     private static float displayedHunger = 0.0f;
@@ -229,7 +230,8 @@ public class ClientStaminaEvents {
         if (isCacheValid) return;
         cachedInfiniteEffects.clear();
         for (String id : StaminaLists.LISTS.infiniteStaminaEffects.get()) {
-            ResourceLocation loc = ResourceLocation.tryParse(id);
+            if (id == null || id.trim().isEmpty()) continue;
+            ResourceLocation loc = ResourceLocation.tryParse(id.trim());
             if (loc != null) {
                 net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.getHolder(loc).ifPresent(cachedInfiniteEffects::add);
             }
@@ -302,14 +304,15 @@ public class ClientStaminaEvents {
     @SubscribeEvent
     public static void onRenderGuiLayerPost(net.neoforged.neoforge.client.event.RenderGuiLayerEvent.Post event) {
         if (!StaminaConfig.COMMON.enableStamina.get()) return;
-        if (event.getName().getPath().equals("experience_bar")) {
+        if (event.getName().getPath().equals("hotbar")) {
             renderStaminaHUD(event.getGuiGraphics());
         }
     }
 
-    private static void renderStaminaHUD(GuiGraphics gfx) {
+    public static void renderStaminaHUD(GuiGraphics gfx) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui || !StaminaConfig.COMMON.enableStamina.get()) return;
+        if (!StaminaConfig.CLIENT.enableStaminaHUD.get()) return;
         if (mc.player.isCreative() && StaminaConfig.COMMON.disableInCreative.get()) return;
         if (mc.player.isSpectator() && StaminaConfig.COMMON.disableInSpectator.get()) return;
         
@@ -352,17 +355,24 @@ public class ClientStaminaEvents {
             }
         }
 
-        float baseMax = 100.0f;
+        float targetMax = 100.0f;
         AttributeInstance maxAttr = mc.player.getAttribute(net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.wrapAsHolder(StaminaAttributes.MAX_STAMINA.get()));
-        if (maxAttr != null) baseMax = (float) maxAttr.getValue();
-        if (baseMax <= 0) baseMax = 100.0f;
+        if (maxAttr != null) targetMax = (float) maxAttr.getValue();
+        if (targetMax <= 0) targetMax = 100.0f;
+
+        displayedMaxStamina += (targetMax - displayedMaxStamina) * 0.075f;
+        if (Math.abs(targetMax - displayedMaxStamina) < 0.05f) displayedMaxStamina = targetMax;
+
+        float baseMax = displayedMaxStamina;
 
         float initialMax = StaminaConfig.COMMON.initialMaxStamina.get().floatValue();
         if (initialMax <= 0) initialMax = 100.0f;
 
         boolean isRecentlyUsed = cap.staminaRegenDelay > 0;
         boolean hasPenalties = totalPenaltySum > 0.5f && StaminaConfig.CLIENT.autoHudShowOnPenalties.get();
-        boolean isBelowThreshold = displayedStamina <= (baseMax * StaminaConfig.CLIENT.autoHudThreshold.get());
+        float effectiveMax = Math.max(1.0f, baseMax - totalPenaltySum);
+        boolean isBelowThreshold = displayedStamina <= (effectiveMax * StaminaConfig.CLIENT.autoHudThreshold.get());
+        
         boolean hasBonus = displayedBonusStamina > 0.5f && StaminaConfig.CLIENT.autoHudShowOnBonus.get();
 
         boolean isActive = isRecentlyUsed || isBelowThreshold || hasPenalties || hasBonus;
@@ -736,7 +746,7 @@ public class ClientStaminaEvents {
                 }
             }
 
-            if (fullBars > 0) {
+            if (fullBars > 0 && renderAlpha > 0.05f) {
                 String multText = (fullBars + 1) + "x";
                 gfx.pose().pushPose();
                 float scale = 0.6f;
@@ -795,7 +805,7 @@ public class ClientStaminaEvents {
                 int targetX = sBarX + renderNormalW - textWidth - 2;
                 int targetY = isIconMode ? iconY + 5 : sBarY + (sBarH / 2) - (textHeight / 2);
 
-                if (targetX >= sBarX) {
+                if (targetX >= sBarX && renderAlpha > 0.05f) {
                     boolean drawBorder = false;
                     try {
                         drawBorder = StaminaConfig.CLIENT.showRegenBorder.get();
@@ -811,9 +821,7 @@ public class ClientStaminaEvents {
         }
 
         // Draw Numerical Overlay
-        if (StaminaConfig.CLIENT.showNumericalReadout.get()) {
-            int displayCurrent = (int) Math.ceil(cap.stamina);
-            
+        if (StaminaConfig.CLIENT.showNumericalReadout.get() && renderAlpha > 0.05f) {
             float rawPenaltySum = cap.fatiguePenalty + cap.currentHungerPenalty + cap.poisonPenalty + cap.weightPenalty;
             if (cap.penaltyValues != null) {
                 for (float penalty : cap.penaltyValues) {
@@ -823,6 +831,9 @@ public class ClientStaminaEvents {
             
             float minMax = StaminaConfig.COMMON.minMaxStamina.get().floatValue();
             int displayMax = (int) Math.max(minMax, baseMax - rawPenaltySum);
+            
+            float clampedStamina = Math.min(cap.stamina, displayMax);
+            int displayCurrent = (int) Math.ceil(clampedStamina + cap.bonusStamina);
             
             String text = displayCurrent + " / " + displayMax;
 
@@ -854,7 +865,7 @@ public class ClientStaminaEvents {
     }
 
     private static void drawIcon(GuiGraphics gfx, int x, int y, int w, int h, String text, int color, float alpha) {
-        if (text == null || text.isEmpty()) return;
+        if (text == null || text.isEmpty() || alpha <= 0.05f) return;
  
         if (text.startsWith("CUSTOM:")) {
             String iconName = text.substring(7);
@@ -1035,9 +1046,10 @@ public class ClientStaminaEvents {
         if (!StaminaConfig.COMMON.enableStamina.get()) return;
         if (player.isCreative() && StaminaConfig.COMMON.disableInCreative.get()) return;
         if (player.isSpectator() && StaminaConfig.COMMON.disableInSpectator.get()) return;
+        if (hasInfiniteStamina(player)) return;
         
         net.minecraft.world.item.Item weaponItem = player.getMainHandItem().getItem();
-        if (player.getCooldowns().isOnCooldown(weaponItem)) {
+        if (StaminaConfig.COMMON.enableAttackCooldownWhenExhausted.get() && player.getCooldowns().isOnCooldown(weaponItem)) {
             return;
         }
 
@@ -1056,8 +1068,7 @@ public class ClientStaminaEvents {
         if (event.isAttack()) {
             net.minecraft.world.item.Item weaponItem = mc.player.getMainHandItem().getItem();
             
-            // Cancel the input entirely if the weapon is on cooldown
-            if (mc.player.getCooldowns().isOnCooldown(weaponItem)) {
+            if (StaminaConfig.COMMON.enableAttackCooldownWhenExhausted.get() && mc.player.getCooldowns().isOnCooldown(weaponItem)) {
                 event.setCanceled(true);
                 event.setSwingHand(false);
             }

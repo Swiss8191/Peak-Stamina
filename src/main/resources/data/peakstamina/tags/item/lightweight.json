@@ -1,7 +1,11 @@
 {
   "replace": false,
   "values": [
-    "#minecraft:armor",
+    "#minecraft:enchantable/armor",
+    {
+      "id": "#c:armors",
+      "required": false
+    },
     "#minecraft:swords",
     "#minecraft:axes",
     "#minecraft:pickaxes",

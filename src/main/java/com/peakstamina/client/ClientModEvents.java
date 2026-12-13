@@ -15,4 +15,16 @@ public class ClientModEvents {
     public static void onRegisterReloadListeners(RegisterClientReloadListenersEvent event) {
         event.registerReloadListener(new LayoutReloader());
     }
+
+    @SubscribeEvent
+    public static void onRegisterGuiLayers(net.neoforged.neoforge.client.event.RegisterGuiLayersEvent event) {
+        event.registerAboveAll(
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(peakStaminaMod.MODID, "stamina_hud"),
+            (guiGraphics, deltaTracker) -> {
+                if (com.peakstamina.config.StaminaConfig.COMMON.enableStamina.get()) {
+                    com.peakstamina.client.events.ClientStaminaEvents.renderStaminaHUD(guiGraphics);
+                }
+            }
+        );
+    }
 }

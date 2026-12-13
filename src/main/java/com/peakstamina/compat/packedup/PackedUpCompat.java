@@ -43,7 +43,7 @@ public class PackedUpCompat {
             System.err.println("[PeakStamina] Could not reflect into PackedUp: " + e.getMessage());
         }
 
-        WeightHandler.CUSTOM_PROVIDERS.add((player, stack, base, depth) -> {
+        WeightHandler.CUSTOM_PROVIDERS.add((registries, stack, base, depth) -> {
             ResourceLocation regName = BuiltInRegistries.ITEM.getKey(stack.getItem());
 
             if (regName != null && "packedup".equals(regName.getNamespace())) {
@@ -71,7 +71,7 @@ public class PackedUpCompat {
                                     // Loop through the raw list and calculate recursive weight
                                     for (ItemStack subStack : backpackStacks) {
                                         if (subStack != null && !subStack.isEmpty()) {
-                                            backpackWeight += WeightHandler.getRecursiveStackWeight(player, subStack, base, depth + 1);
+                                            backpackWeight += WeightHandler.getRecursiveStackWeight(registries, subStack, base, depth + 1);
                                         }
                                     }
 

@@ -1,15 +1,16 @@
 package com.peakstamina.client.events;
 
-import com.peakstamina.peakStaminaMod;
+import java.util.List;
+
 import com.peakstamina.config.StaminaConfig;
 import com.peakstamina.handlers.core.ServerStaminaHandler;
 import com.peakstamina.handlers.mechanics.WeightHandler;
+import com.peakstamina.peakStaminaMod;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
-import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
@@ -17,23 +18,13 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
-import java.util.List;
-
 @EventBusSubscriber(modid = peakStaminaMod.MODID, value = Dist.CLIENT)
 public class TooltipHandler {
 
     @SubscribeEvent
     public static void onTooltip(ItemTooltipEvent event) {
-        event.getToolTip().removeIf(component -> {
-            if (component.getContents() instanceof TranslatableContents translatable) {
-                String key = translatable.getKey();
-                return key.startsWith("attribute.modifier.") || key.startsWith("item.modifiers.");
-            }
-            return false;
-        });
-
         if (!StaminaConfig.CLIENT.enableTooltips.get()) return;
-        if (!event.getFlags().isAdvanced()) return;
+        if (StaminaConfig.CLIENT.advancedTooltipsOnly.get() && !event.getFlags().isAdvanced()) return;
 
         ItemStack stack = event.getItemStack();
         if (stack.isEmpty()) return;
@@ -79,7 +70,9 @@ public class TooltipHandler {
 
                 switch (contentType) {
                     case "WEIGHT":
-                        double stackWeight = WeightHandler.getRecursiveStackWeight(null, stack, StaminaConfig.COMMON.autoWeightBase.get(), 0);
+                        if (net.minecraft.client.Minecraft.getInstance().level == null) break;
+                        net.minecraft.core.HolderLookup.Provider registries = net.minecraft.client.Minecraft.getInstance().level.registryAccess();
+                        double stackWeight = WeightHandler.getRecursiveStackWeight(registries, stack, StaminaConfig.COMMON.autoWeightBase.get(), 0);
                         if (stackWeight > 0) {
                             String val = safeFormat(formatStr, ClientStaminaEvents.getFormattedWeight(stackWeight));
                             addMultiLine(componentsToAdd, prefix, lStyle, val, vStyle);
@@ -210,12 +203,51 @@ public class TooltipHandler {
                             }
                         }
                         break;
+                    case "POISON":
+                        if (consData != null && consData.isPoison && consData.poisonAmount > 0) {
+                            String val = safeFormat(formatStr, String.format(java.util.Locale.US, "%.1f", consData.poisonAmount));
+                            addMultiLine(componentsToAdd, prefix, lStyle, val, vStyle);
+                        }
+                        break;
+                    case "PENALTY_RESIST":
+                        if (consData != null && consData.isPenalty && consData.penaltyResistStrength > 0) {
+                            int duration = StaminaConfig.COMMON.penaltyReliefDuration.get();
+                            String val = safeFormat(formatStr, String.format(java.util.Locale.US, "%.0f", consData.penaltyResistStrength), duration);
+                            addMultiLine(componentsToAdd, prefix, lStyle, val, vStyle);
+                        }
+                        break;
                     case "CURES":
                         if (consData != null && !consData.specificCures.isEmpty()) {
                             StringBuilder curesStr = new StringBuilder();
                             for (int i = 0; i < consData.specificCures.size(); i++) {
                                 var cure = consData.specificCures.get(i);
-                                curesStr.append(cure.getKey()).append(" (").append(String.format(java.util.Locale.US, "%.1f", cure.getValue())).append(")");
+                                String rawTarget = cure.getKey();
+                                String displayTarget = rawTarget;
+
+                                if (rawTarget.equalsIgnoreCase("ALL")) {
+                                    displayTarget = "All Penalties";
+                                } else if (rawTarget.equalsIgnoreCase("FATIGUE")) {
+                                    displayTarget = "Fatigue Penalty";
+                                } else if (rawTarget.equalsIgnoreCase("HUNGER")) {
+                                    displayTarget = "Hunger Penalty";
+                                } else if (rawTarget.equalsIgnoreCase("POISON")) {
+                                    displayTarget = "Food Poisoning";
+                                } else if (rawTarget.equalsIgnoreCase("WEIGHT")) {
+                                    displayTarget = "Weight Penalty";
+                                } else {
+                                    if (displayTarget.contains(":")) {
+                                        displayTarget = displayTarget.substring(displayTarget.lastIndexOf(":") + 1);
+                                    }
+                                    if (displayTarget.contains(".")) {
+                                        displayTarget = displayTarget.substring(displayTarget.lastIndexOf(".") + 1);
+                                    }
+                                    displayTarget = displayTarget.replace("_", " ");
+                                    if (!displayTarget.isEmpty()) {
+                                        displayTarget = displayTarget.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + displayTarget.substring(1);
+                                    }
+                                }
+
+                                curesStr.append(displayTarget).append(" (-").append(String.format(java.util.Locale.US, "%.1f", cure.getValue())).append(")");
                                 if (i < consData.specificCures.size() - 1) curesStr.append(", ");
                             }
                             String val = safeFormat(formatStr, curesStr.toString());

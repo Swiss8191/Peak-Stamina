@@ -141,7 +141,7 @@ public class ParCoolCompat {
         float continueCost = getContinueCost(event.getAction());
         
         if (continueCost != 0) {
-            if (player.level().isClientSide) {
+            if (player.level().isClientSide && player.isLocalPlayer()) {
                 double finalCost;
                 double parcoolMult = getAttributeValue(player, StaminaAttributes.PARCOOL_COST_MULTIPLIER, 1.0);
                 
@@ -171,11 +171,7 @@ public class ParCoolCompat {
                 if (cap.stamina < 0) cap.stamina = 0;
                 if (cap.stamina > cap.maxStamina) cap.stamina = cap.maxStamina;
 
-                if (continueCost >= 0) {
-                    cap.staminaRegenDelay = com.peakstamina.handlers.core.ServerStaminaHandler.getRecoveryDelay(player);
-                }
-
-                // Send sync to Server
+                // Send sync to Server ONLY for the local client player
                 net.neoforged.neoforge.network.PacketDistributor.sendToServer(
                     new com.peakstamina.network.packets.parcool.PacketParCoolAction(continueCost)
                 );
@@ -196,7 +192,7 @@ public class ParCoolCompat {
         if (!hasInfiniteStamina(player)) {
             float cost = getStartCost(action);
             if (cost != 0) {
-                if (player.level().isClientSide) {
+                if (player.level().isClientSide && player.isLocalPlayer()) {
                     double finalCost;
                     double parcoolMult = getAttributeValue(player, StaminaAttributes.PARCOOL_COST_MULTIPLIER, 1.0);
                     
@@ -226,11 +222,7 @@ public class ParCoolCompat {
                     if (cap.stamina < 0) cap.stamina = 0;
                     if (cap.stamina > cap.maxStamina) cap.stamina = cap.maxStamina;
 
-                    if (cost >= 0) {
-                        cap.staminaRegenDelay = com.peakstamina.handlers.core.ServerStaminaHandler.getRecoveryDelay(player);
-                    }
-
-                    // Send sync to Server
+                    // Send sync to Server ONLY for the local client player
                     net.neoforged.neoforge.network.PacketDistributor.sendToServer(
                         new com.peakstamina.network.packets.parcool.PacketParCoolAction(cost)
                     );

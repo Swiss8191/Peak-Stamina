@@ -1,10 +1,11 @@
 package com.peakstamina;
 
+import com.peakstamina.capabilities.StaminaCapability;
 import com.peakstamina.commands.StaminaCommand;
+import com.peakstamina.compat.combatroll.CombatRollCompat;
 import com.peakstamina.compat.packedup.PackedUpCompat;
 import com.peakstamina.compat.parcool.ParCoolClientCompat;
 import com.peakstamina.compat.parcool.ParCoolCompat;
-import com.peakstamina.compat.combatroll.CombatRollCompat;
 import com.peakstamina.config.ExperimentalConfig;
 import com.peakstamina.config.StaminaConfig;
 import com.peakstamina.config.StaminaLists;
@@ -18,13 +19,10 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.EntityAttributeModificationEvent;
-
-import com.peakstamina.capabilities.StaminaCapability;
 
 @Mod(peakStaminaMod.MODID)
 public class peakStaminaMod {
@@ -74,10 +72,21 @@ public class peakStaminaMod {
             com.peakstamina.compat.shieldexp.ShieldExpansionCompat.init();
         }
 
+        if (ModList.get().isLoaded("swordblockingmechanics")) {
+            com.peakstamina.compat.swordblocking.SwordBlockingCompat.init();
+        }
+
         if (ModList.get().isLoaded("walljump")) {
             com.peakstamina.compat.walljump.WallJumpCompat.init();
             if (FMLEnvironment.dist == Dist.CLIENT) {
                 com.peakstamina.compat.walljump.WallJumpClientCompat.init();
+            }
+        }
+
+        if (ModList.get().isLoaded("dualwielding")) {
+            com.peakstamina.compat.dualwielding.DualWieldingCompat.init();
+            if (FMLEnvironment.dist == Dist.CLIENT) {
+                com.peakstamina.compat.dualwielding.DualWieldingClientCompat.init();
             }
         }
     }
@@ -131,6 +140,8 @@ public class peakStaminaMod {
         event.add(EntityType.PLAYER, StaminaAttributes.PARCOOL_COST_MULTIPLIER);
         event.add(EntityType.PLAYER, StaminaAttributes.SHIELDEXP_BONUS_GAIN_MULTIPLIER);
         event.add(EntityType.PLAYER, StaminaAttributes.SHIELDEXP_PARRY_COST_MULTIPLIER);
+        event.add(EntityType.PLAYER, StaminaAttributes.SWORDBLOCKING_BONUS_GAIN_MULTIPLIER);
+        event.add(EntityType.PLAYER, StaminaAttributes.SWORDBLOCKING_PARRY_COST_MULTIPLIER);
         event.add(EntityType.PLAYER, StaminaAttributes.WALLJUMPTXF_COST_MULTIPLIER);
         event.add(EntityType.PLAYER, StaminaAttributes.MAX_POISON_PENALTY_MULTIPLIER);
         event.add(EntityType.PLAYER, StaminaAttributes.MAX_FATIGUE_PENALTY_MULTIPLIER);

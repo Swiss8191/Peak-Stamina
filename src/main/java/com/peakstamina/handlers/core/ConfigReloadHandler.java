@@ -20,17 +20,21 @@ public class ConfigReloadHandler {
     }
 
     @SubscribeEvent
-        public static void onConfigReload(ModConfigEvent.Reloading event) {
-            if (event.getConfig().getType() == net.neoforged.fml.config.ModConfig.Type.COMMON) {
-                com.peakstamina.handlers.core.ServerStaminaHandler.refreshAllCaches(); 
-                if (com.peakstamina.compat.walljump.WallJumpCompat.isLoaded()) {
-                    com.peakstamina.compat.walljump.WallJumpCompat.refreshCache();
-                }
+    public static void onConfigReload(ModConfigEvent.Reloading event) {
+        if (event.getConfig().getType() == net.neoforged.fml.config.ModConfig.Type.COMMON) {
+            com.peakstamina.handlers.core.ServerStaminaHandler.refreshAllCaches(); 
+            if (net.neoforged.fml.ModList.get().isLoaded("walljump")) {
+                com.peakstamina.compat.walljump.WallJumpCompat.refreshCache();
             }
-            if (event.getConfig().getType() == net.neoforged.fml.config.ModConfig.Type.CLIENT) {
-                com.peakstamina.client.events.ClientStaminaEvents.invalidateCache();
+            if (net.neoforged.fml.ModList.get().isLoaded("parcool")) {
+                com.peakstamina.compat.parcool.ParCoolCompat.refreshCache();
             }
         }
+        if (event.getConfig().getType() == net.neoforged.fml.config.ModConfig.Type.CLIENT) {
+            com.peakstamina.client.events.ClientStaminaEvents.invalidateCache();
+            com.peakstamina.client.gui.CustomIconRegistry.reload();
+        }
+    }
 
     private static void handleConfigEvent(ModConfigEvent event) {
         if (event.getConfig().getSpec() == StaminaLists.LISTS_SPEC) {

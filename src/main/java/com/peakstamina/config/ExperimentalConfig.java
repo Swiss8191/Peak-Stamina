@@ -1,9 +1,11 @@
 package com.peakstamina.config;
 
-import net.neoforged.neoforge.common.ModConfigSpec;
-import org.apache.commons.lang3.tuple.Pair;
 import java.util.Arrays;
 import java.util.List;
+
+import org.apache.commons.lang3.tuple.Pair;
+
+import net.neoforged.neoforge.common.ModConfigSpec;
 
 public class ExperimentalConfig {
 
@@ -44,12 +46,16 @@ public class ExperimentalConfig {
         );
 
         private static final List<String> DEFAULT_ACTION_HOOKS = Arrays.asList(
-                "MOUNT; minecraft:horse; 12.0",
-                "INTERACT_ENTITY; minecraft:villager; 1.0", 
-                "HURT; fall; 10.0",
-                "FISH; ANY; 15.0"
+            "MOUNT; minecraft:horse; 12.0",
+            "INTERACT_ENTITY; minecraft:villager; 1.0", 
+            "HURT; fall; 10.0",
+            "FISH; ANY; 15.0",
+            "KILL_ENTITY; ANY; -10.0",
+            "INTERACT_BLOCK; minecraft:anvil; 5.0",
+            "BREAK_BLOCK_SPECIFIC; minecraft:obsidian; 20.0"
         );
 
+        public ModConfigSpec.ConfigValue<String> configVersion;
         public ModConfigSpec.ConfigValue<Boolean> enableMobStamina;
         public ModConfigSpec.ConfigValue<Boolean> enableExhaustionParticles;
         public ModConfigSpec.ConfigValue<List<? extends String>> exhaustionProfiles;
@@ -57,6 +63,7 @@ public class ExperimentalConfig {
         public ModConfigSpec.ConfigValue<List<? extends String>> customActionHooks;
 
         public Experimental(ModConfigSpec.Builder builder) {
+            configVersion = builder.comment("Internal version of the config. DO NOT CHANGE.").define("configVersion", "0.0.0");
             builder.comment("Experimental features! These may impact performance or balance, use with caution.");
             
             initEntityStamina(builder);

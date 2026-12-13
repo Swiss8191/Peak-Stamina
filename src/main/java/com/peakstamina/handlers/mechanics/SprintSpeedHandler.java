@@ -1,12 +1,13 @@
 package com.peakstamina.handlers.mechanics;
 
-import com.peakstamina.peakStaminaMod;
 import com.peakstamina.config.StaminaConfig;
+import com.peakstamina.peakStaminaMod;
 import com.peakstamina.registry.StaminaAttributes;
+
 import net.minecraft.world.entity.player.Player;
-import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 @EventBusSubscriber(modid = peakStaminaMod.MODID)
 public class SprintSpeedHandler {
@@ -17,7 +18,7 @@ public class SprintSpeedHandler {
         
         // Sprint logic
         if (player.isSprinting()) {
-            var attrInstance = player.getAttribute(net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.wrapAsHolder(StaminaAttributes.EXHAUSTED_SPRINT_SPEED.get()));
+            var attrInstance = player.getAttribute(StaminaAttributes.EXHAUSTED_SPRINT_SPEED);
             if (attrInstance != null) {
                 double sprintEffectiveness = attrInstance.getValue();
                 if (sprintEffectiveness < 1.0) {
@@ -33,7 +34,7 @@ public class SprintSpeedHandler {
 
         // Slow climb speed logic
         if (player.onClimbable() && player.isShiftKeyDown() && StaminaConfig.COMMON.enableSlowClimb.get()) {
-            var climbAttrInstance = player.getAttribute(net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.wrapAsHolder(StaminaAttributes.SLOW_CLIMB_SPEED.get()));
+            var climbAttrInstance = player.getAttribute(StaminaAttributes.SLOW_CLIMB_SPEED);
             double baseClimbMult = StaminaConfig.COMMON.slowClimbSpeed.get();
             double attrClimbMult = climbAttrInstance != null ? climbAttrInstance.getValue() : 1.0;
             
