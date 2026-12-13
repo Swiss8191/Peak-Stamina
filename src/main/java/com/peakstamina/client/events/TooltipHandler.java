@@ -1,9 +1,11 @@
 package com.peakstamina.client.events;
 
-import com.peakstamina.peakStaminaMod;
+import java.util.List;
+
 import com.peakstamina.config.StaminaConfig;
 import com.peakstamina.handlers.core.ServerStaminaHandler;
 import com.peakstamina.handlers.mechanics.WeightHandler;
+import com.peakstamina.peakStaminaMod;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -15,8 +17,6 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-
-import java.util.List;
 
 @Mod.EventBusSubscriber(modid = peakStaminaMod.MODID, value = Dist.CLIENT)
 public class TooltipHandler {
@@ -203,12 +203,52 @@ public class TooltipHandler {
                             }
                         }
                         break;
+                    case "POISON":
+                        if (consData != null && consData.isPoison && consData.poisonAmount > 0) {
+                            String val = safeFormat(formatStr, String.format(java.util.Locale.US, "%.1f", consData.poisonAmount));
+                            addMultiLine(componentsToAdd, prefix, lStyle, val, vStyle);
+                        }
+                        break;
+                    case "PENALTY_RESIST":
+                        if (consData != null && consData.isPenalty && consData.penaltyResistStrength > 0) {
+                            int duration = StaminaConfig.COMMON.penaltyReliefDuration.get();
+                            String val = safeFormat(formatStr, String.format(java.util.Locale.US, "%.0f", consData.penaltyResistStrength), duration);
+                            addMultiLine(componentsToAdd, prefix, lStyle, val, vStyle);
+                        }
+                        break;
                     case "CURES":
                         if (consData != null && !consData.specificCures.isEmpty()) {
                             StringBuilder curesStr = new StringBuilder();
                             for (int i = 0; i < consData.specificCures.size(); i++) {
                                 var cure = consData.specificCures.get(i);
-                                curesStr.append(cure.getKey()).append(" (").append(String.format(java.util.Locale.US, "%.1f", cure.getValue())).append(")");
+                                String rawTarget = cure.getKey();
+                                String displayTarget = rawTarget;
+
+                                if (rawTarget.equalsIgnoreCase("ALL")) {
+                                    displayTarget = "All Penalties";
+                                } else if (rawTarget.equalsIgnoreCase("FATIGUE")) {
+                                    displayTarget = "Fatigue Penalty";
+                                } else if (rawTarget.equalsIgnoreCase("HUNGER")) {
+                                    displayTarget = "Hunger Penalty";
+                                } else if (rawTarget.equalsIgnoreCase("POISON")) {
+                                    displayTarget = "Food Poisoning";
+                                } else if (rawTarget.equalsIgnoreCase("WEIGHT")) {
+                                    displayTarget = "Weight Penalty";
+                                } else {
+                                    // Format custom NBT/Effect keys (e.g., "minecraft:wither" -> "Wither", "thirstLevel" -> "ThirstLevel")
+                                    if (displayTarget.contains(":")) {
+                                        displayTarget = displayTarget.substring(displayTarget.lastIndexOf(":") + 1);
+                                    }
+                                    if (displayTarget.contains(".")) {
+                                        displayTarget = displayTarget.substring(displayTarget.lastIndexOf(".") + 1);
+                                    }
+                                    displayTarget = displayTarget.replace("_", " ");
+                                    if (displayTarget.length() > 0) {
+                                        displayTarget = displayTarget.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + displayTarget.substring(1);
+                                    }
+                                }
+
+                                curesStr.append(displayTarget).append(" (-").append(String.format(java.util.Locale.US, "%.1f", cure.getValue())).append(")");
                                 if (i < consData.specificCures.size() - 1) curesStr.append(", ");
                             }
                             String val = safeFormat(formatStr, curesStr.toString());

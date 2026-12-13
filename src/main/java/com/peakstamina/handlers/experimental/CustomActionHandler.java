@@ -96,65 +96,111 @@ public class CustomActionHandler {
         }
     }
 
-    /**
-     * @return true if the action is allowed, false if the player lacked stamina.
-     */
+    @SubscribeEvent
+    public static void onEntityKill(net.minecraftforge.event.entity.living.LivingDeathEvent event) {
+        if (event.getSource().getEntity() instanceof ServerPlayer player) {
+            net.minecraft.resources.ResourceLocation entityId = ForgeRegistries.ENTITY_TYPES.getKey(event.getEntity().getType());
+            String idString = entityId != null ? entityId.toString() : "ANY";
+            
+            processAction(player, "KILL_ENTITY", idString);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onBlockInteract(PlayerInteractEvent.RightClickBlock event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            net.minecraft.resources.ResourceLocation blockId = ForgeRegistries.BLOCKS.getKey(event.getLevel().getBlockState(event.getPos()).getBlock());
+            String idString = blockId != null ? blockId.toString() : "";
+            
+            if (!processAction(player, "INTERACT_BLOCK", idString)) {
+                event.setCanceled(true);
+                event.setCancellationResult(net.minecraft.world.InteractionResult.FAIL);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onSpecificBlockBreak(net.minecraftforge.event.level.BlockEvent.BreakEvent event) {
+        if (event.getPlayer() instanceof ServerPlayer player) {
+            net.minecraft.resources.ResourceLocation blockId = ForgeRegistries.BLOCKS.getKey(event.getState().getBlock());
+            String idString = blockId != null ? blockId.toString() : "";
+            
+            if (!processAction(player, "BREAK_BLOCK_SPECIFIC", idString)) {
+                event.setCanceled(true);
+            }
+        }
+    }
+
     private static boolean processAction(ServerPlayer player, String type, String currentArg) {
         if (player.isCreative() && StaminaConfig.COMMON.disableInCreative.get()) return true;
         if (player.isSpectator() && StaminaConfig.COMMON.disableInSpectator.get()) return true;
 
+        ActionRule matchedRule = null;
+
         for (ActionRule rule : RULES_CACHE) {
-            if (rule.type.equals(type) && (rule.arg.equalsIgnoreCase("ANY") || rule.arg.equalsIgnoreCase(currentArg))) {
-                
-                double baseCost = rule.cost;
-                if (baseCost == 0) return true;
-
-                AtomicBoolean isAllowed = new AtomicBoolean(true);
-
-                player.getCapability(StaminaCapability.INSTANCE).ifPresent(cap -> {
-                    double finalCost;
-
-                    if (baseCost > 0) {
-                        double usageMult = 1.0;
-                        AttributeInstance usageAttr = player.getAttribute(StaminaAttributes.GLOBAL_STAMINA_USAGE.get());
-                        if (usageAttr != null) usageMult = usageAttr.getValue();
-                        finalCost = baseCost * usageMult;
-                    } else {
-                        double actionRecoveryMult = 1.0;
-                        AttributeInstance recAttr = player.getAttribute(StaminaAttributes.STAMINA_ACTION_RECOVERY_MULTIPLIER.get());
-                        if (recAttr != null) actionRecoveryMult = recAttr.getValue();
-                        finalCost = baseCost * actionRecoveryMult;
-                    }
-
-                    if (baseCost > 0 && (cap.stamina + cap.bonusStamina) < finalCost) {
-                        isAllowed.set(false);
-                        return;
-                    }
-
-                    // Deduct or Add Stamina
-                    if (baseCost > 0) {
-                        ServerStaminaHandler.consumeStamina(cap, (float) finalCost);
-
-                        int baseDelay = StaminaConfig.COMMON.recoveryDelay.get();
-                        double delayMult = 1.0;
-                        AttributeInstance delayAttr = player.getAttribute(StaminaAttributes.REGEN_DELAY_MULTIPLIER.get());
-                        if (delayAttr != null) delayMult = delayAttr.getValue();
-                        
-                        cap.staminaRegenDelay = (int) (baseDelay * delayMult);
-                    } else {
-                        cap.stamina -= (float) finalCost; // Negative cost restores stamina
-                    }
-
-                    if (cap.stamina < 0) cap.stamina = 0;
-                    if (cap.stamina > cap.maxStamina) cap.stamina = cap.maxStamina;
-
-                    StaminaNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
-                            new PacketSyncStamina(cap.stamina, cap.maxStamina, cap.fatiguePenalty, cap.currentHungerPenalty, cap.poisonPenalty, cap.weightPenalty, cap.exhaustionCooldown, cap.bonusStamina, cap.penaltyValues, cap.activeBuffs));
-                });
-
-                return isAllowed.get(); 
+            if (rule.type.equals(type) && rule.arg.equalsIgnoreCase(currentArg)) {
+                matchedRule = rule;
+                break;
             }
         }
-        return true; // No rule found in config, allow action by default
+
+        if (matchedRule == null) {
+            for (ActionRule rule : RULES_CACHE) {
+                if (rule.type.equals(type) && rule.arg.equalsIgnoreCase("ANY")) {
+                    matchedRule = rule;
+                    break;
+                }
+            }
+        }
+
+        if (matchedRule != null) {
+            double baseCost = matchedRule.cost;
+            if (baseCost == 0) return true;
+
+            AtomicBoolean isAllowed = new AtomicBoolean(true);
+
+            player.getCapability(StaminaCapability.INSTANCE).ifPresent(cap -> {
+                double finalCost;
+
+                if (baseCost > 0) {
+                    double usageMult = 1.0;
+                    AttributeInstance usageAttr = player.getAttribute(StaminaAttributes.GLOBAL_STAMINA_USAGE.get());
+                    if (usageAttr != null) usageMult = usageAttr.getValue();
+                    finalCost = baseCost * usageMult;
+                } else {
+                    double actionRecoveryMult = 1.0;
+                    AttributeInstance recAttr = player.getAttribute(StaminaAttributes.STAMINA_ACTION_RECOVERY_MULTIPLIER.get());
+                    if (recAttr != null) actionRecoveryMult = recAttr.getValue();
+                    finalCost = baseCost * actionRecoveryMult;
+                }
+
+                if (baseCost > 0 && (cap.stamina + cap.bonusStamina) < finalCost) {
+                    isAllowed.set(false);
+                    return;
+                }
+
+                if (baseCost > 0) {
+                    ServerStaminaHandler.consumeStamina(cap, (float) finalCost);
+
+                    int baseDelay = StaminaConfig.COMMON.recoveryDelay.get();
+                    double delayMult = 1.0;
+                    AttributeInstance delayAttr = player.getAttribute(StaminaAttributes.REGEN_DELAY_MULTIPLIER.get());
+                    if (delayAttr != null) delayMult = delayAttr.getValue();
+                    
+                    cap.staminaRegenDelay = (int) (baseDelay * delayMult);
+                } else {
+                    cap.stamina -= (float) finalCost; 
+                }
+
+                if (cap.stamina < 0) cap.stamina = 0;
+                if (cap.stamina > cap.maxStamina) cap.stamina = cap.maxStamina;
+
+                StaminaNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                        new PacketSyncStamina(cap.stamina, cap.maxStamina, cap.fatiguePenalty, cap.currentHungerPenalty, cap.poisonPenalty, cap.weightPenalty, cap.exhaustionCooldown, cap.bonusStamina, cap.penaltyValues, cap.activeBuffs));
+            });
+
+            return isAllowed.get(); 
+        }
+        return true;
     }
 }

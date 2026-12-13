@@ -73,15 +73,21 @@ public class CustomIconStudioScreen extends Screen {
         this.clearWidgets();
         net.minecraft.client.gui.Font f = Minecraft.getInstance().font;
 
-        CELL_PX = Math.min(14, (this.height - 40) / CANVAS_SIZE);
-        if (CELL_PX < 6) CELL_PX = 6; 
+        int cellFromHeight = (this.height - 40) / CANVAS_SIZE;
+        int cellFromWidth  = (this.width - 270) / CANVAS_SIZE;
+        CELL_PX = Math.min(14, Math.min(cellFromHeight, cellFromWidth));
+        if (CELL_PX < 4) CELL_PX = 4;
         CANVAS_PX = CANVAS_SIZE * CELL_PX;
 
         canvasX = this.width / 2 - (CANVAS_PX / 2);
         canvasY = Math.max(15, this.height / 2 - (CANVAS_PX / 2));
 
-        panelHeight = Math.max(CANVAS_PX, 215);
+        int idealPanelH = Math.max(CANVAS_PX, 215);
+        int maxAvailH = Math.max(140, this.height - 30);
+        panelHeight = Math.min(idealPanelH, maxAvailH);
         int panelY = canvasY + (CANVAS_PX / 2) - (panelHeight / 2);
+        panelY = Math.max(18, Math.min(panelY, this.height - panelHeight - 5));
+        panelY = Math.max(18, Math.min(panelY, this.height - panelHeight - 5));
 
         leftPanelX = canvasX - 120;
         int leftW = 115;
@@ -315,6 +321,7 @@ public class CustomIconStudioScreen extends Screen {
 
         // Color Palette Click
         int panelY = canvasY + (CANVAS_PX / 2) - (panelHeight / 2);
+        panelY = Math.max(18, Math.min(panelY, this.height - panelHeight - 5));
         int gridX = rightPanelX + 5;
         int gridY = panelY + 108;
         if (mouseX >= gridX && mouseX < gridX + 8 * 14 && mouseY >= gridY && mouseY < gridY + 2 * 14) {
@@ -393,8 +400,6 @@ public class CustomIconStudioScreen extends Screen {
     @Override
     public void onClose() { Minecraft.getInstance().setScreen(parent); }
 
-    // --- MAIN RENDERER ---
-
     @Override
     public void render(GuiGraphics gfx, int mouseX, int mouseY, float partialTick) {
         renderBackground(gfx);
@@ -402,6 +407,7 @@ public class CustomIconStudioScreen extends Screen {
         gfx.drawCenteredString(f, this.title, this.width / 2, Math.max(5, canvasY - 15), 0xFFFFAA00);
 
         int panelY = canvasY + (CANVAS_PX / 2) - (panelHeight / 2);
+        panelY = Math.max(18, Math.min(panelY, this.height - panelHeight - 5));
 
         // Paneling
         drawPanel(gfx, leftPanelX, panelY, 115, panelHeight, "Tools");

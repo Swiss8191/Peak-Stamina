@@ -24,6 +24,22 @@ import java.util.stream.Collectors;
 
 public class UniversalConfigUI {
 
+    public static String toKeySlug(String text) {
+        if (text == null) return "";
+        return text.toLowerCase(java.util.Locale.ROOT)
+                   .replaceAll("§[0-9a-fk-or]", "")
+                   .replaceAll("[^a-z0-9]+", "_")
+                   .replaceAll("^_+|_+$", "");
+    }
+
+    public static String trOrFallback(String key, String fallback) {
+        if (fallback == null) return "";
+        if (net.minecraft.client.resources.language.I18n.exists(key)) {
+            return net.minecraft.client.resources.language.I18n.get(key);
+        }
+        return fallback;
+    }
+
     public static class Builder {
         private final Component title;
         private final Screen parent;
@@ -31,11 +47,11 @@ public class UniversalConfigUI {
         private final Map<String, List<SectionTarget>> sectionTargets = new HashMap<>();
         private final List<ForgeConfigSpec> specs = new ArrayList<>();
         
-        private BooleanEntry activeDepEntry;
-        private String activeDepName;
+        private final java.util.Deque<BooleanEntry> activeDepEntries = new java.util.ArrayDeque<>();
+        private final java.util.Deque<String> activeDepNames = new java.util.ArrayDeque<>();
 
         public Builder(Component title, Screen parent) {
-            this.title = title;
+            this.title = Component.translatable("peakstamina.config.title").getString().equals("peakstamina.config.title") ? title : Component.translatable("peakstamina.config.title");
             this.parent = parent;
         }
 
@@ -49,9 +65,9 @@ public class UniversalConfigUI {
             for (List<ConfigEntry> catList : categories.values()) {
                 for (int i = catList.size() - 1; i >= 0; i--) {
                     ConfigEntry entry = catList.get(i);
-                    if (entry instanceof BooleanEntry be && be.label.equals(parentLabel)) {
-                        this.activeDepEntry = be;
-                        this.activeDepName = parentLabel;
+                    if (entry instanceof BooleanEntry be && be.rawLabel.equals(parentLabel)) {
+                        this.activeDepEntries.push(be);
+                        this.activeDepNames.push(be.label);
                         return this;
                     }
                 }
@@ -60,8 +76,10 @@ public class UniversalConfigUI {
         }
 
         public Builder popDependency() {
-            this.activeDepEntry = null;
-            this.activeDepName = null;
+            if (!this.activeDepEntries.isEmpty()) {
+                this.activeDepEntries.pop();
+                this.activeDepNames.pop();
+            }
             return this;
         }
 
@@ -90,26 +108,30 @@ public class UniversalConfigUI {
                 throw new IllegalArgumentException("beginSection: sectionTitle must not be null or blank (category=" + category + ")");
             List<ConfigEntry> catList = getCat(category);
             if (!catList.isEmpty()) catList.add(new SpacerEntry());
-            SectionHeaderEntry header = new SectionHeaderEntry(sectionTitle);
+            
+            String baseKey = "peakstamina.config.section." + toKeySlug(category) + "." + toKeySlug(sectionTitle);
+            String localizedTitle = trOrFallback(baseKey, sectionTitle);
+            String localizedDesc = (description != null && !description.isEmpty()) ? trOrFallback(baseKey + ".desc", description) : "";
+
+            SectionHeaderEntry header = new SectionHeaderEntry(localizedTitle);
             catList.add(header);
-            if (description != null && !description.isEmpty()) catList.add(new SectionDescEntry(description));
-            else catList.add(new SectionDescEntry(""));
+            catList.add(new SectionDescEntry(localizedDesc));
             sectionTargets.putIfAbsent(category, new ArrayList<>());
-            sectionTargets.get(category).add(new SectionTarget(sectionTitle, header));
+            sectionTargets.get(category).add(new SectionTarget(localizedTitle, header));
             return this;
         }
 
         public Builder addBoolean(String category, String label, String comment, int restartReq, ForgeConfigSpec.ConfigValue<Boolean> config) {
             requireArgs("addBoolean", category, label, config);
-            BooleanEntry entry = new BooleanEntry(label, comment, restartReq, config);
-            if (activeDepEntry != null) entry.dependsOn(activeDepEntry, activeDepName);
+            BooleanEntry entry = new BooleanEntry(category, label, comment, restartReq, config);
+            if (!activeDepEntries.isEmpty()) entry.dependsOn(activeDepEntries.peek(), activeDepNames.peek());
             getCat(category).add(entry); return this;
         }
 
         public Builder addNumber(String category, String label, String comment, int restartReq, ForgeConfigSpec.ConfigValue<? extends Number> config) {
             requireArgs("addNumber", category, label, config);
-            NumberEntry entry = new NumberEntry(label, comment, restartReq, config);
-            if (activeDepEntry != null) entry.dependsOn(activeDepEntry, activeDepName);
+            NumberEntry entry = new NumberEntry(category, label, comment, restartReq, config);
+            if (!activeDepEntries.isEmpty()) entry.dependsOn(activeDepEntries.peek(), activeDepNames.peek());
             getCat(category).add(entry); return this;
         }
 
@@ -117,30 +139,31 @@ public class UniversalConfigUI {
                                        int restartReq,
                                        java.util.function.Function<net.minecraft.client.gui.screens.Screen,
                                                net.minecraft.client.gui.screens.Screen> screenFactory) {
-            categories.computeIfAbsent(category, k -> new ArrayList<>())
-                    .add(new CustomActionEntry(label, comment, restartReq, screenFactory));
+            CustomActionEntry entry = new CustomActionEntry(category, label, comment, restartReq, screenFactory);
+            if (!activeDepEntries.isEmpty()) entry.dependsOn(activeDepEntries.peek(), activeDepNames.peek());
+            categories.computeIfAbsent(category, k -> new ArrayList<>()).add(entry);
             return this;
         }
  
         public Builder addString(String category, String label, String comment, int restartReq, ForgeConfigSpec.ConfigValue<String> config) {
             requireArgs("addString", category, label, config);
-            StringConfigEntry entry = new StringConfigEntry(label, comment, restartReq, config);
-            if (activeDepEntry != null) entry.dependsOn(activeDepEntry, activeDepName);
+            StringConfigEntry entry = new StringConfigEntry(category, label, comment, restartReq, config);
+            if (!activeDepEntries.isEmpty()) entry.dependsOn(activeDepEntries.peek(), activeDepNames.peek());
             getCat(category).add(entry); return this;
         }
 
         public <T extends Enum<T>> Builder addEnum(String category, String label, String comment, int restartReq, ForgeConfigSpec.EnumValue<T> config, Class<T> enumClass) {
             requireArgs("addEnum", category, label, config);
             if (enumClass == null) throw new IllegalArgumentException("addEnum: enumClass must not be null (label=" + label + ")");
-            EnumEntry<T> entry = new EnumEntry<>(label, comment, restartReq, config, enumClass);
-            if (activeDepEntry != null) entry.dependsOn(activeDepEntry, activeDepName);
+            EnumEntry<T> entry = new EnumEntry<>(category, label, comment, restartReq, config, enumClass);
+            if (!activeDepEntries.isEmpty()) entry.dependsOn(activeDepEntries.peek(), activeDepNames.peek());
             getCat(category).add(entry); return this;
         }
 
         public Builder addStringList(String category, String label, String comment, int restartReq, ForgeConfigSpec.ConfigValue<List<? extends String>> config) {
             requireArgs("addStringList", category, label, config);
-            ListEntry entry = new ListEntry(label, comment, restartReq, config);
-            if (activeDepEntry != null) entry.dependsOn(activeDepEntry, activeDepName);
+            ListEntry entry = new ListEntry(category, label, comment, restartReq, config);
+            if (!activeDepEntries.isEmpty()) entry.dependsOn(activeDepEntries.peek(), activeDepNames.peek());
             getCat(category).add(entry); return this;
         }
 
@@ -166,18 +189,8 @@ public class UniversalConfigUI {
         }
         public void setActive(boolean active) { this.active = active; }
 
-        @Override public boolean isMouseOver(double mouseX, double mouseY) {
-            Screen screen = Minecraft.getInstance().screen;
-            if (screen != null && mouseY >= screen.height - 32) return false;
-            
-            return mouseX >= this.getX() && mouseX < this.getX() + this.width
-                    && mouseY >= this.getY() && mouseY < this.getY() + this.height;
-        }
-        
-        @Override public void renderWidget(GuiGraphics gfx, int mouseX, int mouseY, float pt) {
-            Screen screen = Minecraft.getInstance().screen;
-            if (screen != null && this.getY() + this.height > screen.height - 32) return; 
-
+        @Override 
+        public void renderWidget(GuiGraphics gfx, int mouseX, int mouseY, float pt) {
             boolean hovered = this.isHovered();
             if (active && !isSection) {
                 gfx.fill(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height, 0x55222200);
@@ -198,9 +211,9 @@ public class UniversalConfigUI {
     }
 
     public static class ConfigScreen extends Screen {
-        private static final int SIDEBAR_W   = 145; 
-        private static final int SIDEBAR_PAD = 4;   
-        private static final int CONTENT_X   = SIDEBAR_W + 6; 
+        private static final int SIDEBAR_PAD = 4;
+        private int sidebarW = 145;
+        private int contentX = sidebarW + 6;
 
         private final Screen parent;
         private final Map<String, List<ConfigEntry>> categories;
@@ -265,10 +278,17 @@ public class UniversalConfigUI {
             this.clearWidgets();
             this.sectionButtons.clear();
 
-            int contentW = this.width - CONTENT_X;
-            searchBox = new EditBox(this.font, CONTENT_X + 4, 14, contentW - 8, 16, Component.literal("Search..."));
+            int rawSidebar = (int) (this.width * 0.32);
+            this.sidebarW = Math.max(90, Math.min(145, rawSidebar));
+            if (this.width - this.sidebarW - 6 < 80) {
+                this.sidebarW = Math.max(60, this.width - 86);
+            }
+            this.contentX = this.sidebarW + 6;
+
+            int contentW = this.width - contentX;
+            searchBox = new EditBox(this.font, contentX + 4, 14, contentW - 8, 16, Component.literal(trOrFallback("peakstamina.config.ui.search", "Search...")));
             searchBox.setMaxLength(64);
-            searchBox.setHint(Component.literal("Search settings..."));
+            searchBox.setHint(Component.literal(trOrFallback("peakstamina.config.ui.search_hint", "Search settings...")));
             searchBox.setValue(searchQuery);
             searchBox.setResponder(text -> {
                 searchQuery = text.trim();
@@ -276,22 +296,44 @@ public class UniversalConfigUI {
             });
             this.addRenderableWidget(searchBox);
 
-            int sideY = 36; 
+            int sideStartY = 36;
+            int footerReserved = 58;
+            int availableH = this.height - sideStartY - footerReserved;
+
+            int neededH = categories.size() * 26;
+            List<SectionTarget> currentSections = sectionTargets.get(this.currentCategory);
+            if (currentSections != null && !currentSections.isEmpty()) {
+                neededH += currentSections.size() * 15 + 4;
+            }
+
+            float sidebarScale = 1.0f;
+            if (neededH > availableH && availableH > 0) {
+                sidebarScale = Math.max(0.5f, (float) availableH / neededH);
+            }
+
+            int catStep = Math.max(11, Math.round(26 * sidebarScale));
+            int catH    = Math.max(9,  Math.round(18 * sidebarScale));
+            int secStep = Math.max(8,  Math.round(15 * sidebarScale));
+            int secH    = Math.max(7,  Math.round(14 * sidebarScale));
+            int secGap  = Math.round(4 * sidebarScale);
+
+            int sideY = sideStartY;
             for (String cat : categories.keySet()) {
                 final String catCapture = cat;
+                String catTranslated = trOrFallback("peakstamina.config.category." + toKeySlug(cat), cat);
                 FlatButton catBtn = new FlatButton(
-                        SIDEBAR_PAD, sideY, SIDEBAR_W - SIDEBAR_PAD * 2, 18,
-                        Component.literal(cat), false,
+                        SIDEBAR_PAD, sideY, sidebarW - SIDEBAR_PAD * 2, catH,
+                        Component.literal(catTranslated), false,
                         b -> { this.currentCategory = catCapture; this.searchQuery = ""; this.searchBox.setValue(""); this.activeSectionTitle = ""; this.init(); });
                 catBtn.setActive(cat.equals(this.currentCategory));
                 this.addRenderableWidget(catBtn);
-                sideY += 26; 
+                sideY += catStep;
 
                 if (cat.equals(this.currentCategory) && sectionTargets.containsKey(cat)) {
                     for (SectionTarget target : sectionTargets.get(cat)) {
                         final String secTitle = target.title;
                         FlatButton secBtn = new FlatButton(
-                                SIDEBAR_PAD + 6, sideY, SIDEBAR_W - SIDEBAR_PAD * 2 - 6, 14,
+                                SIDEBAR_PAD + 6, sideY, sidebarW - SIDEBAR_PAD * 2 - 6, secH,
                                 Component.literal(target.title), true,
                                 b -> {
                                     if (listWidget == null) return;
@@ -301,23 +343,36 @@ public class UniversalConfigUI {
                         secBtn.setActive(secTitle.equals(activeSectionTitle));
                         this.addRenderableWidget(secBtn);
                         sectionButtons.put(secTitle, secBtn);
-                        sideY += 15;
+                        sideY += secStep;
                     }
-                    sideY += 4; 
+                    sideY += secGap;
                 }
             }
-
             this.listWidget = new ConfigList(this.minecraft, contentW, this.height, 34, this.height - 28, 24);
-            this.listWidget.setLeftPos(CONTENT_X);
+            this.listWidget.setLeftPos(contentX);
             this.addWidget(this.listWidget);
             rebuildList();
 
-            this.addRenderableWidget(Button.builder(Component.literal("✎ Custom Icons"), b -> {
-                Minecraft.getInstance().setScreen(new com.peakstamina.client.gui.CustomIconManagerScreen(this));
-            }).bounds(SIDEBAR_PAD, this.height - 26, SIDEBAR_W - SIDEBAR_PAD * 2, 20).build());
+            com.peakstamina.handlers.core.ConfigMigrator.checkAndSilentlyResolve();
+            String migrateBase = trOrFallback("peakstamina.config.ui.migrate", "Migrate Configs");
+            Component migrateLabel = com.peakstamina.handlers.core.ConfigMigrator.isOutdated() ? 
+                Component.literal("§c[!]§r " + migrateBase) : Component.literal(migrateBase);
+            this.addRenderableWidget(Button.builder(migrateLabel, b -> {
+                com.peakstamina.handlers.core.ConfigMigrator.performMigration();
+                if (this.minecraft.player != null) {
+                    this.minecraft.player.sendSystemMessage(Component.literal(trOrFallback("peakstamina.config.ui.migrate_success", "§a[Peak Stamina] Configs successfully migrated and merged with the latest defaults.")));
+                }
+                this.onClose();
+            }).bounds(SIDEBAR_PAD, this.height - 50, sidebarW - SIDEBAR_PAD * 2, 20).build());
 
-            this.addRenderableWidget(Button.builder(Component.literal("Save & Close"), b -> this.onClose())
-                    .bounds(this.width / 2 - 60, this.height - 22, 120, 16).build());
+            this.addRenderableWidget(Button.builder(Component.literal(trOrFallback("peakstamina.config.ui.custom_icons", "✎ Custom Icons")), b -> {
+                Minecraft.getInstance().setScreen(new com.peakstamina.client.gui.CustomIconManagerScreen(this));
+            }).bounds(SIDEBAR_PAD, this.height - 26, sidebarW - SIDEBAR_PAD * 2, 20).build());
+
+            int saveCloseW = Math.min(120, contentW - 8);
+            int saveCloseX = contentX + (contentW - saveCloseW) / 2;
+            this.addRenderableWidget(Button.builder(Component.literal(trOrFallback("peakstamina.config.ui.save_close", "Save & Close")), b -> this.onClose())
+                    .bounds(saveCloseX, this.height - 22, saveCloseW, 16).build());
         }
 
         private void rebuildList() {
@@ -343,18 +398,19 @@ public class UniversalConfigUI {
 
         @Override public void render(GuiGraphics gfx, int mouseX, int mouseY, float partialTick) {
             this.renderBackground(gfx);
-            gfx.fill(0, 0, SIDEBAR_W, this.height, 0xAA111111);
-            gfx.fill(SIDEBAR_W, 0, CONTENT_X, this.height, 0xFF282828);
+            gfx.fill(0, 0, sidebarW, this.height, 0xAA111111);
+            gfx.fill(sidebarW, 0, contentX, this.height, 0xFF282828);
 
-            gfx.fill(SIDEBAR_PAD, this.height - 32, SIDEBAR_W - SIDEBAR_PAD, this.height - 31, 0x55FFFFFF);
+            gfx.fill(SIDEBAR_PAD, this.height - 32, sidebarW - SIDEBAR_PAD, this.height - 31, 0x55FFFFFF);
             
             gfx.drawString(this.font, this.title, SIDEBAR_PAD + 2, 4, 0xFFFFAA00, false);
+            gfx.drawString(this.font, "Config v" + com.peakstamina.config.StaminaConfig.COMMON.configVersion.get(), SIDEBAR_PAD + 2, 16, 0x888888, false);
+            
             this.listWidget.render(gfx, mouseX, mouseY, partialTick);
 
             if (!searchQuery.isEmpty() && this.listWidget.children().isEmpty()) {
                 gfx.drawCenteredString(this.font, "No settings match \"" + searchQuery + "\"",
-                        (this.width + SIDEBAR_W) / 2, this.height / 2, 0x888888);
-            }
+                        (this.width + sidebarW) / 2, this.height / 2, 0x888888);            }
 
             super.render(gfx, mouseX, mouseY, partialTick);
             ConfigEntry hovered = this.listWidget.getHoveredEntry(mouseX, mouseY);
@@ -407,6 +463,7 @@ public class UniversalConfigUI {
     }
 
     public static abstract class ConfigEntry extends ContainerObjectSelectionList.Entry<ConfigEntry> {
+        public final String rawLabel;
         public final String label;
         public final int restartReq;
         protected final String rawComment;
@@ -416,14 +473,26 @@ public class UniversalConfigUI {
         protected String dependencyName;
 
         public ConfigEntry(String label, String comment, int restartReq) {
-            this.label = label;
+            this(null, label, comment, restartReq);
+        }
+
+        public ConfigEntry(String category, String label, String comment, int restartReq) {
+            this.rawLabel = label;
+            String baseKey = (category != null && !category.isEmpty())
+                    ? "peakstamina.config.option." + toKeySlug(category) + "." + toKeySlug(label)
+                    : null;
+            this.label = (baseKey != null) ? trOrFallback(baseKey, label) : label;
             this.restartReq = restartReq;
             this.rawComment = comment; 
-            if (restartReq == 1) tooltipLines.add(Component.literal("§e[!] Requires World Rejoin to apply changes"));
-            else if (restartReq == 2) tooltipLines.add(Component.literal("§c[!] Requires Server Restart to apply changes"));
+            if (restartReq == 1) tooltipLines.add(Component.literal(trOrFallback("peakstamina.config.ui.rejoin_warning", "§e[!] Requires World Rejoin to apply changes")));
+            else if (restartReq == 2) tooltipLines.add(Component.literal(trOrFallback("peakstamina.config.ui.restart_warning", "§c[!] Requires Server Restart to apply changes")));
             
-            if (comment != null && !comment.isEmpty()) {
-                for (String line : comment.split("\n")) {
+            String localizedTooltip = (baseKey != null && net.minecraft.client.resources.language.I18n.exists(baseKey + ".tooltip"))
+                    ? net.minecraft.client.resources.language.I18n.get(baseKey + ".tooltip")
+                    : comment;
+
+            if (localizedTooltip != null && !localizedTooltip.isEmpty()) {
+                for (String line : localizedTooltip.split("\n")) {
                     String trimmed = line.trim();
                     
                     if (trimmed.startsWith("Format:") || trimmed.startsWith("Example") || trimmed.startsWith("|")) {
@@ -443,13 +512,25 @@ public class UniversalConfigUI {
             return this;
         }
         
+        public String getDisabledReason() {
+            if (dependencyEntry == null) return null;
+            if (!dependencyEntry.getCurrentValue()) return dependencyName;
+            return dependencyEntry.getDisabledReason();
+        }
+
         public boolean isDisabled() {
-            return dependencyEntry != null && !dependencyEntry.getCurrentValue();
+            return getDisabledReason() != null;
         }
 
         public abstract void save();
         public List<Component> getTooltipLines() { 
-            if (isDisabled()) return List.of(Component.literal("§cRequires '" + dependencyName + "' to be enabled."));
+            String reason = getDisabledReason();
+            if (reason != null) {
+                String msg = net.minecraft.client.resources.language.I18n.exists("peakstamina.config.ui.requires_enabled")
+                        ? net.minecraft.client.resources.language.I18n.get("peakstamina.config.ui.requires_enabled", reason)
+                        : "§cRequires '" + reason + "' to be enabled.";
+                return List.of(Component.literal(msg));
+            }
             return tooltipLines; 
         }
 
@@ -474,7 +555,17 @@ public class UniversalConfigUI {
         @Override public void save() {}
         
         @Override public void render(GuiGraphics gfx, int idx, int top, int left, int w, int h, int mX, int mY, boolean hover, float pt) {
-            gfx.drawCenteredString(Minecraft.getInstance().font, "§6§l" + label, left + w / 2, top + 4, 0xFFFFFF);
+            net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
+            int maxW = Math.max(20, w - 8);
+            String text = "§6§l" + label;
+            int textW = font.width(text);
+            
+            gfx.pose().pushPose();
+            float scale = textW > maxW ? (float) maxW / textW : 1.0f;
+            gfx.pose().translate(left + w / 2.0f, top + 4, 0);
+            gfx.pose().scale(scale, scale, 1.0f);
+            gfx.drawCenteredString(font, text, 0, 0, 0xFFFFFF);
+            gfx.pose().popPose();
         }
         
         @Override public List<? extends GuiEventListener> children() { return Collections.emptyList(); }
@@ -487,10 +578,20 @@ public class UniversalConfigUI {
         @Override public void save() {}
         
         @Override public void render(GuiGraphics gfx, int idx, int top, int left, int w, int h, int mX, int mY, boolean hover, float pt) {
-            if (!label.isEmpty()) gfx.drawCenteredString(Minecraft.getInstance().font, label, left + w / 2, top - 4, 0xAAAAAA);
+            if (!label.isEmpty()) {
+                net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
+                int maxW = Math.max(20, w - 8);
+                int textW = font.width(label);
+                
+                gfx.pose().pushPose();
+                float scale = textW > maxW ? (float) maxW / textW : 1.0f;
+                gfx.pose().translate(left + w / 2.0f, top - 4, 0);
+                gfx.pose().scale(scale, scale, 1.0f);
+                gfx.drawCenteredString(font, label, 0, 0, 0xAAAAAA);
+                gfx.pose().popPose();
+            }
             gfx.fill(left + 20, top + 8, left + w - 20, top + 9, 0x55FFFFFF);
-        }
-        
+        }        
         @Override public List<? extends GuiEventListener> children() { return Collections.emptyList(); }
         @Override public List<? extends NarratableEntry> narratables() { return Collections.emptyList(); }
     }
@@ -507,19 +608,41 @@ public class UniversalConfigUI {
         @Override public List<? extends NarratableEntry> narratables() { return Collections.emptyList(); }
     }
 
+    public static class ResetButton extends Button {
+        private static final ResourceLocation TEX = new ResourceLocation("peakstamina", "textures/gui/config/reset_to_default.png");
+        
+        public ResetButton(int x, int y, OnPress onPress) {
+            super(x, y, 20, 20, Component.empty(), onPress, DEFAULT_NARRATION);
+            this.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Reset to Default")));
+        }
+
+        @Override
+        public void renderWidget(GuiGraphics gfx, int mouseX, int mouseY, float pt) {
+            super.renderWidget(gfx, mouseX, mouseY, pt);
+            com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+            gfx.blit(TEX, this.getX() + 2, this.getY() + 2, 0, 0, 16, 16, 16, 16);
+            com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+        }
+    }
+
     public static class BooleanEntry extends ConfigEntry {
         private final ForgeConfigSpec.ConfigValue<Boolean> config;
         private boolean currentValue;
         private final Button button;
+        private final ResetButton resetBtn;
 
-        public BooleanEntry(String label, String comment, int restartReq, ForgeConfigSpec.ConfigValue<Boolean> config) {
-            super(label, comment, restartReq);
+        public BooleanEntry(String category, String label, String comment, int restartReq, ForgeConfigSpec.ConfigValue<Boolean> config) {
+            super(category, label, comment, restartReq);
             this.config = config; 
             this.currentValue = config.get();
             this.button = Button.builder(Component.literal(this.currentValue ? "§aTrue" : "§cFalse"), b -> {
                 this.currentValue = !this.currentValue; 
                 b.setMessage(Component.literal(this.currentValue ? "§aTrue" : "§cFalse"));
-            }).bounds(0, 0, 100, 20).build();
+            }).bounds(0, 0, 80, 20).build();
+            this.resetBtn = new ResetButton(0, 0, b -> {
+                this.currentValue = this.config.getDefault();
+                this.button.setMessage(Component.literal(this.currentValue ? "§aTrue" : "§cFalse"));
+            });
         }
 
         public boolean getCurrentValue() { return this.currentValue; }
@@ -528,81 +651,102 @@ public class UniversalConfigUI {
         
         @Override public void render(GuiGraphics gfx, int idx, int top, int left, int w, int h, int mX, int mY, boolean hover, float pt) {
             this.button.active = !isDisabled();
+            this.resetBtn.active = !isDisabled();
             this.drawLabel(gfx, left, top, w, h); 
-            button.setX(left + w - 100); 
-            button.setY(top); 
-            button.render(gfx, mX, mY, pt);
+            this.button.setX(left + w - 104); 
+            this.button.setY(top); 
+            this.button.render(gfx, mX, mY, pt);
+            this.resetBtn.setX(left + w - 20);
+            this.resetBtn.setY(top);
+            this.resetBtn.render(gfx, mX, mY, pt);
         }
         
-        @Override public List<? extends GuiEventListener> children() { return List.of(button); }
-        @Override public List<? extends NarratableEntry> narratables() { return List.of(button); }
+        @Override public List<? extends GuiEventListener> children() { return List.of(button, resetBtn); }
+        @Override public List<? extends NarratableEntry> narratables() { return List.of(button, resetBtn); }
     }
 
     public static class NumberEntry extends ConfigEntry {
         private final ForgeConfigSpec.ConfigValue<?> config;
         private final EditBox editBox;
+        private final ResetButton resetBtn;
 
-        public NumberEntry(String label, String comment, int restartReq, ForgeConfigSpec.ConfigValue<?> config) {
-            super(label, comment, restartReq);
+        public NumberEntry(String category, String label, String comment, int restartReq, ForgeConfigSpec.ConfigValue<?> config) {
+            super(category, label, comment, restartReq);
             this.config = config; 
-            this.editBox = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 20, Component.empty());
+            this.editBox = new EditBox(Minecraft.getInstance().font, 0, 0, 80, 20, Component.empty());
             this.editBox.setMaxLength(32); 
             this.editBox.setValue(String.valueOf(config.get()));
+            this.resetBtn = new ResetButton(0, 0, b -> {
+                this.editBox.setValue(String.valueOf(this.config.getDefault()));
+            });
         }
 
         @Override @SuppressWarnings("unchecked") public void save() {
             try {
                 String val = editBox.getValue().trim();
-                if (config.get() instanceof Double) ((ForgeConfigSpec.ConfigValue<Double>) config).set(Double.parseDouble(val));
-                else if (config.get() instanceof Integer) ((ForgeConfigSpec.ConfigValue<Integer>) config).set(Integer.parseInt(val));
+                if (config.get() instanceof Double || config.getDefault() instanceof Double) ((ForgeConfigSpec.ConfigValue<Double>) config).set(Double.parseDouble(val));
+                else if (config.get() instanceof Integer || config.getDefault() instanceof Integer) ((ForgeConfigSpec.ConfigValue<Integer>) config).set(Integer.parseInt(val));
             } catch (NumberFormatException ignored) {}
         }
         
         @Override public void render(GuiGraphics gfx, int idx, int top, int left, int w, int h, int mX, int mY, boolean hover, float pt) {
             this.editBox.setEditable(!isDisabled());
+            this.resetBtn.active = !isDisabled();
             this.drawLabel(gfx, left, top, w, h); 
-            editBox.setX(left + w - 100); 
-            editBox.setY(top); 
-            editBox.render(gfx, mX, mY, pt);
+            this.editBox.setX(left + w - 104); 
+            this.editBox.setY(top); 
+            this.editBox.render(gfx, mX, mY, pt);
+            this.resetBtn.setX(left + w - 20);
+            this.resetBtn.setY(top);
+            this.resetBtn.render(gfx, mX, mY, pt);
         }
         
-        @Override public List<? extends GuiEventListener> children() { return List.of(editBox); }
-        @Override public List<? extends NarratableEntry> narratables() { return List.of(editBox); }
+        @Override public List<? extends GuiEventListener> children() { return List.of(editBox, resetBtn); }
+        @Override public List<? extends NarratableEntry> narratables() { return List.of(editBox, resetBtn); }
     }
 
     public static class StringConfigEntry extends ConfigEntry {
         private final ForgeConfigSpec.ConfigValue<String> config;
         private final EditBox editBox;
+        private final ResetButton resetBtn;
 
-        public StringConfigEntry(String label, String comment, int restartReq, ForgeConfigSpec.ConfigValue<String> config) {
-            super(label, comment, restartReq);
+        public StringConfigEntry(String category, String label, String comment, int restartReq, ForgeConfigSpec.ConfigValue<String> config) {
+            super(category, label, comment, restartReq);
             this.config = config; 
-            this.editBox = new EditBox(Minecraft.getInstance().font, 0, 0, 150, 20, Component.empty());
+            this.editBox = new EditBox(Minecraft.getInstance().font, 0, 0, 130, 20, Component.empty());
             this.editBox.setMaxLength(128); 
             this.editBox.setValue(config.get() != null ? config.get() : "");
+            this.resetBtn = new ResetButton(0, 0, b -> {
+                this.editBox.setValue(this.config.getDefault() != null ? this.config.getDefault() : "");
+            });
         }
 
         @Override public void save() { config.set(this.editBox.getValue()); }
         
         @Override public void render(GuiGraphics gfx, int idx, int top, int left, int w, int h, int mX, int mY, boolean hover, float pt) {
             this.editBox.setEditable(!isDisabled());
+            this.resetBtn.active = !isDisabled();
             this.drawLabel(gfx, left, top, w, h); 
-            editBox.setX(left + w - 150); 
-            editBox.setY(top); 
-            editBox.render(gfx, mX, mY, pt);
+            this.editBox.setX(left + w - 154); 
+            this.editBox.setY(top); 
+            this.editBox.render(gfx, mX, mY, pt);
+            this.resetBtn.setX(left + w - 20);
+            this.resetBtn.setY(top);
+            this.resetBtn.render(gfx, mX, mY, pt);
         }
         
-        @Override public List<? extends GuiEventListener> children() { return List.of(editBox); }
-        @Override public List<? extends NarratableEntry> narratables() { return List.of(editBox); }
+        @Override public List<? extends GuiEventListener> children() { return List.of(editBox, resetBtn); }
+        @Override public List<? extends NarratableEntry> narratables() { return List.of(editBox, resetBtn); }
     }
 
     public static class EnumEntry<T extends Enum<T>> extends ConfigEntry {
         private final ForgeConfigSpec.EnumValue<T> config;
         private T currentValue;
         private final Button button;
+        private final ResetButton resetBtn;
 
-        public EnumEntry(String label, String comment, int restartReq, ForgeConfigSpec.EnumValue<T> config, Class<T> enumClass) {
-            super(label, comment, restartReq);
+        public EnumEntry(String category, String label, String comment, int restartReq, ForgeConfigSpec.EnumValue<T> config, Class<T> enumClass) {
+            super(category, label, comment, restartReq);
             this.config = config; 
             this.currentValue = config.get();
             T[] constants = enumClass.getEnumConstants();
@@ -610,45 +754,67 @@ public class UniversalConfigUI {
                 int nextIdx = (this.currentValue.ordinal() + 1) % constants.length;
                 this.currentValue = constants[nextIdx]; 
                 b.setMessage(Component.literal(this.currentValue.name()));
-            }).bounds(0, 0, 100, 20).build();
+            }).bounds(0, 0, 80, 20).build();
+            this.resetBtn = new ResetButton(0, 0, b -> {
+                this.currentValue = (T) this.config.getDefault();
+                this.button.setMessage(Component.literal(this.currentValue.name()));
+            });
         }
 
         @Override public void save() { config.set(this.currentValue); }
         
         @Override public void render(GuiGraphics gfx, int idx, int top, int left, int w, int h, int mX, int mY, boolean hover, float pt) {
             this.button.active = !isDisabled();
+            this.resetBtn.active = !isDisabled();
             this.drawLabel(gfx, left, top, w, h); 
-            button.setX(left + w - 100); 
-            button.setY(top); 
-            button.render(gfx, mX, mY, pt);
+            this.button.setX(left + w - 104); 
+            this.button.setY(top); 
+            this.button.render(gfx, mX, mY, pt);
+            this.resetBtn.setX(left + w - 20);
+            this.resetBtn.setY(top);
+            this.resetBtn.render(gfx, mX, mY, pt);
         }
         
-        @Override public List<? extends GuiEventListener> children() { return List.of(button); }
-        @Override public List<? extends NarratableEntry> narratables() { return List.of(button); }
+        @Override public List<? extends GuiEventListener> children() { return List.of(button, resetBtn); }
+        @Override public List<? extends NarratableEntry> narratables() { return List.of(button, resetBtn); }
     }
 
     public static class ListEntry extends ConfigEntry {
+        private final ForgeConfigSpec.ConfigValue<List<? extends String>> config;
         private final Button button;
+        private final ResetButton resetBtn;
 
-        public ListEntry(String label, String comment, int restartReq, ForgeConfigSpec.ConfigValue<List<? extends String>> config) {
-            super(label, comment, restartReq);
+        public ListEntry(String category, String label, String comment, int restartReq, ForgeConfigSpec.ConfigValue<List<? extends String>> config) {
+            super(category, label, comment, restartReq);
+            this.config = config;
             this.button = Button.builder(Component.literal("Edit List..."), b -> {
                 Minecraft.getInstance().setScreen(new SubListScreen(label, config, comment, Minecraft.getInstance().screen));
-            }).bounds(0, 0, 100, 20).build();
+            }).bounds(0, 0, 80, 20).build();
+            this.resetBtn = new ResetButton(0, 0, b -> {
+                @SuppressWarnings("unchecked")
+                ForgeConfigSpec.ConfigValue<List<String>> listConfig = (ForgeConfigSpec.ConfigValue<List<String>>) (Object) this.config;
+                @SuppressWarnings("unchecked")
+                List<String> defaultVal = (List<String>) this.config.getDefault();
+                listConfig.set(defaultVal);
+            });
         }
 
         @Override public void save() { }
         
         @Override public void render(GuiGraphics gfx, int idx, int top, int left, int w, int h, int mX, int mY, boolean hover, float pt) {
             this.button.active = !isDisabled();
+            this.resetBtn.active = !isDisabled();
             this.drawLabel(gfx, left, top, w, h); 
-            button.setX(left + w - 100); 
-            button.setY(top); 
-            button.render(gfx, mX, mY, pt);
+            this.button.setX(left + w - 104); 
+            this.button.setY(top); 
+            this.button.render(gfx, mX, mY, pt);
+            this.resetBtn.setX(left + w - 20);
+            this.resetBtn.setY(top);
+            this.resetBtn.render(gfx, mX, mY, pt);
         }
         
-        @Override public List<? extends GuiEventListener> children() { return List.of(button); }
-        @Override public List<? extends NarratableEntry> narratables() { return List.of(button); }
+        @Override public List<? extends GuiEventListener> children() { return List.of(button, resetBtn); }
+        @Override public List<? extends NarratableEntry> narratables() { return List.of(button, resetBtn); }
     }
 
     public static class SubListScreen extends Screen {
@@ -1374,9 +1540,9 @@ public class UniversalConfigUI {
     public static class CustomActionEntry extends ConfigEntry {
         private final Button button;
  
-        public CustomActionEntry(String label, String comment, int restartReq,
+        public CustomActionEntry(String category, String label, String comment, int restartReq,
                                  java.util.function.Function<Screen, Screen> screenFactory) {
-            super(label, comment, restartReq);
+            super(category, label, comment, restartReq);
             this.button = Button.builder(Component.literal("Open →"), b -> {
                 Screen current = Minecraft.getInstance().screen;
                 Minecraft.getInstance().setScreen(screenFactory.apply(current));
@@ -1389,9 +1555,9 @@ public class UniversalConfigUI {
         public void render(GuiGraphics gfx, int idx, int top, int left, int w, int h,
                            int mX, int mY, boolean hover, float pt) {
             drawLabel(gfx, left, top, w, h);
-            button.setX(left + w - 80);
-            button.setY(top);
-            button.render(gfx, mX, mY, pt);
+            this.button.setX(left + w - 104);
+            this.button.setY(top);
+            this.button.render(gfx, mX, mY, pt);
         }
  
         @Override public List<? extends GuiEventListener>  children()   { return List.of(button); }

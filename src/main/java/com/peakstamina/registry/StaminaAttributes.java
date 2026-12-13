@@ -136,6 +136,12 @@ public class StaminaAttributes {
     public static final RegistryObject<Attribute> SHIELDEXP_PARRY_COST_MULTIPLIER = ATTRIBUTES.register("shieldexp_parry_cost_multiplier",
             () -> new RangedAttribute("attribute.name.peakstamina.shieldexp_parry_cost_multiplier", 1.0D, 0.0D, 1024.0D).setSyncable(true));
 
+    public static final RegistryObject<Attribute> SWORDBLOCKING_BONUS_GAIN_MULTIPLIER = ATTRIBUTES.register("swordblocking_bonus_gain_multiplier",
+            () -> new RangedAttribute("attribute.name.peakstamina.swordblocking_bonus_gain_multiplier", 1.0D, 0.0D, 1024.0D).setSyncable(true));
+
+    public static final RegistryObject<Attribute> SWORDBLOCKING_PARRY_COST_MULTIPLIER = ATTRIBUTES.register("swordblocking_parry_cost_multiplier",
+            () -> new RangedAttribute("attribute.name.peakstamina.swordblocking_parry_cost_multiplier", 1.0D, 0.0D, 1024.0D).setSyncable(true));
+
     public static final RegistryObject<Attribute> WALLJUMPTXF_COST_MULTIPLIER = ATTRIBUTES.register("walljumptxf_cost_multiplier",
             () -> new RangedAttribute("attribute.name.peakstamina.walljumptxf_cost_multiplier", 1.0D, 0.0D, 1024.0D).setSyncable(true));
 

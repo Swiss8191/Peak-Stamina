@@ -26,9 +26,10 @@ public class TooltipStudioScreen extends Screen {
     
     private TooltipList listWidget;
 
-    private static final String[] TYPES = {"WEIGHT", "ATTACK_COST", "MISSED_ATTACK_COST", "USE_COST", "TICK_COST", "BLOCK_COST", "INSTANT_STAMINA", "BONUS_STAMINA", "REGEN_MODIFIER", "CURES", "ATTRIBUTE"};
+    private static final String[] TYPES = {"WEIGHT", "ATTACK_COST", "MISSED_ATTACK_COST", "USE_COST", "TICK_COST", "BLOCK_COST", "INSTANT_STAMINA", "BONUS_STAMINA", "REGEN_MODIFIER", "CURES", "ATTRIBUTE", "POISON", "PENALTY_RESIST"};
     private static final String[] PLACEMENTS = {"BOTTOM", "BELOW_NAME"};
     private static final String[] COLORS = {"WHITE", "GRAY", "DARK_GRAY", "BLACK", "RED", "DARK_RED", "GREEN", "DARK_GREEN", "AQUA", "DARK_AQUA", "BLUE", "DARK_BLUE", "YELLOW", "GOLD", "LIGHT_PURPLE", "DARK_PURPLE"};
+    private static final net.minecraft.resources.ResourceLocation TEX = new net.minecraft.resources.ResourceLocation("peakstamina", "textures/gui/config/reset_to_default.png");
 
     private Button typeBtn, placeBtn, labelColBtn, valColBtn, autoFillBtn;
     private EditBox prefixBox, formatBox;
@@ -51,7 +52,7 @@ public class TooltipStudioScreen extends Screen {
         rightX = listW + 20;
         rightW = this.width - rightX - 10;
 
-        listWidget = new TooltipList(this.minecraft, listW, this.height, 35, this.height - 40, 24);
+        listWidget = new TooltipList(this.minecraft, listW, this.height, 35, this.height - 55, 24);
         listWidget.setLeftPos(10);
         addWidget(listWidget);
         refreshList();
@@ -66,7 +67,7 @@ public class TooltipStudioScreen extends Screen {
                 refreshList(); 
                 updatePanel(); 
             }
-        }).bounds(10, this.height - 30, listW / 2 - 2, 20).build());
+        }).bounds(10, this.height - 52, listW / 2 - 2, 20).build());
         
         addRenderableWidget(Button.builder(Component.literal("Delete"), b -> { 
             if (selectedIdx >= 0 && selectedIdx < tooltips.size()) { 
@@ -75,17 +76,42 @@ public class TooltipStudioScreen extends Screen {
                 refreshList(); 
                 updatePanel(); 
             } 
-        }).bounds(10 + listW / 2 + 2, this.height - 30, listW / 2 - 2, 20).build());
+        }).bounds(10 + listW / 2 + 2, this.height - 52, listW / 2 - 2, 20).build());
+
+        addRenderableWidget(Button.builder(Component.literal("Reset ALL Tooltips to Default"), b -> {
+            tooltips.clear();
+            
+            // Loop through all available types and force them to use Auto-Fill formats and colors
+            for (String t : TYPES) {
+                TooltipData newData = new TooltipData(t + ";BOTTOM;DARK_GRAY;WHITE; ; ");
+                applyTypeDefaults(newData);
+                
+                newData.lCol = "DARK_GRAY"; 
+                newData.vCol = "WHITE";
+                if (newData.type.equals("INSTANT_STAMINA")) newData.vCol = "GREEN";
+                if (newData.type.equals("BONUS_STAMINA")) newData.vCol = "GOLD";
+                if (newData.type.equals("ATTRIBUTE")) newData.vCol = "AQUA";
+                if (newData.type.equals("REGEN_MODIFIER")) newData.vCol = "YELLOW";
+                if (newData.type.equals("POISON")) newData.vCol = "DARK_RED";
+                if (newData.type.equals("PENALTY_RESIST")) newData.vCol = "LIGHT_PURPLE";
+                
+                tooltips.add(newData);
+            }
+            
+            selectedIdx = tooltips.isEmpty() ? -1 : 0;
+            refreshList();
+            updatePanel();
+        }).bounds(10, this.height - 30, listW, 20).build());
 
         int halfBtnW = rightW / 2 - 2;
         
         typeBtn = addRenderableWidget(Button.builder(Component.empty(), b -> {
-            if (selectedIdx >= 0) {
+            if (selectedIdx >= 0 && selectedIdx < tooltips.size()) {
                 List<String> availableTypes = new ArrayList<>();
                 for (String t : TYPES) {
                     boolean used = false;
                     for (int i = 0; i < tooltips.size(); i++) {
-                        // Exclude types used by OTHER tooltips, keeping current type visible
+                        // Exclude types used by OTHER tooltips
                         if (i != selectedIdx && tooltips.get(i).type.equals(t)) {
                             used = true;
                             break;
@@ -101,7 +127,7 @@ public class TooltipStudioScreen extends Screen {
         }).bounds(rightX, 35, halfBtnW, 20).build());
         
         placeBtn = addRenderableWidget(Button.builder(Component.empty(), b -> {
-            if (selectedIdx >= 0) {
+            if (selectedIdx >= 0 && selectedIdx < tooltips.size()) {
                 this.minecraft.setScreen(new OptionSelectionScreen(this, "Select Placement", List.of(PLACEMENTS), tooltips.get(selectedIdx).place, selected -> {
                     tooltips.get(selectedIdx).place = selected;
                 }));
@@ -109,7 +135,7 @@ public class TooltipStudioScreen extends Screen {
         }).bounds(rightX + halfBtnW + 4, 35, halfBtnW, 20).build());
         
         labelColBtn = addRenderableWidget(Button.builder(Component.empty(), b -> {
-            if (selectedIdx >= 0) {
+            if (selectedIdx >= 0 && selectedIdx < tooltips.size()) {
                 this.minecraft.setScreen(new OptionSelectionScreen(this, "Select Label Color", List.of(COLORS), tooltips.get(selectedIdx).lCol, selected -> {
                     tooltips.get(selectedIdx).lCol = selected;
                 }));
@@ -117,7 +143,7 @@ public class TooltipStudioScreen extends Screen {
         }).bounds(rightX, 60, halfBtnW, 20).build());
         
         valColBtn = addRenderableWidget(Button.builder(Component.empty(), b -> {
-            if (selectedIdx >= 0) {
+            if (selectedIdx >= 0 && selectedIdx < tooltips.size()) {
                 this.minecraft.setScreen(new OptionSelectionScreen(this, "Select Value Color", List.of(COLORS), tooltips.get(selectedIdx).vCol, selected -> {
                     tooltips.get(selectedIdx).vCol = selected;
                 }));
@@ -126,16 +152,13 @@ public class TooltipStudioScreen extends Screen {
 
         prefixBox = new EditBox(this.font, rightX, 95, rightW, 16, Component.empty());
         prefixBox.setMaxLength(64);
-        prefixBox.setResponder(s -> { if (selectedIdx >= 0 && !s.equals(tooltips.get(selectedIdx).prefix)) tooltips.get(selectedIdx).prefix = s; });
-        addWidget(prefixBox);
+        prefixBox.setResponder(s -> { if (selectedIdx >= 0 && selectedIdx < tooltips.size() && !s.equals(tooltips.get(selectedIdx).prefix)) tooltips.get(selectedIdx).prefix = s; });        addWidget(prefixBox);
         
         formatBox = new EditBox(this.font, rightX, 130, rightW, 16, Component.empty());
         formatBox.setMaxLength(64);
-        formatBox.setResponder(s -> { if (selectedIdx >= 0 && !s.equals(tooltips.get(selectedIdx).format)) tooltips.get(selectedIdx).format = s; });
-        addWidget(formatBox);
+        formatBox.setResponder(s -> { if (selectedIdx >= 0 && selectedIdx < tooltips.size() && !s.equals(tooltips.get(selectedIdx).format)) tooltips.get(selectedIdx).format = s; });        addWidget(formatBox);
 
-        autoFillBtn = addRenderableWidget(Button.builder(Component.literal("Auto-Fill Defaults & Colors"), b -> autoFill(true))
-            .bounds(rightX, 155, rightW, 20).build());
+        autoFillBtn = addRenderableWidget(new ResetButton(rightX + rightW - 20, 172, b -> autoFill(true)));
         
         addRenderableWidget(Button.builder(Component.literal("Cancel"), b -> onClose())
             .bounds(rightX, this.height - 30, rightW / 2 - 5, 20).build());
@@ -180,11 +203,13 @@ public class TooltipStudioScreen extends Screen {
             case "ATTRIBUTE": d.prefix = "Buff: "; d.format = " ▪ %1$s %2$s (%3$ds)"; break;
             case "REGEN_MODIFIER": d.prefix = "Regen: "; d.format = "%1$s%2$.0f%% (%3$ds)"; break;
             case "CURES": d.prefix = "Cures: "; d.format = "%s"; break;
+            case "POISON": d.prefix = "Poison Penalty: "; d.format = "+%s"; break;
+            case "PENALTY_RESIST": d.prefix = "Penalty Resistance: "; d.format = "+%1$s%% (%2$ds)"; break;
         }
     }
 
     private void autoFill(boolean updateColors) {
-        if (selectedIdx < 0) return;
+        if (selectedIdx < 0 || selectedIdx >= tooltips.size()) return;
         TooltipData d = tooltips.get(selectedIdx);
         applyTypeDefaults(d);
         
@@ -194,8 +219,27 @@ public class TooltipStudioScreen extends Screen {
             if (d.type.equals("BONUS_STAMINA")) d.vCol = "GOLD";
             if (d.type.equals("ATTRIBUTE")) d.vCol = "AQUA";
             if (d.type.equals("REGEN_MODIFIER")) d.vCol = "YELLOW";
+            if (d.type.equals("POISON")) d.vCol = "DARK_RED";
+            if (d.type.equals("PENALTY_RESIST")) d.vCol = "LIGHT_PURPLE";
         }
+
+        prefixBox.setValue(d.prefix);
+        formatBox.setValue(d.format);
         updatePanel();
+    }
+
+    private String getFriendlyName(String raw) {
+        if (raw == null || raw.isEmpty()) return raw;
+        String[] words = raw.split("_");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < words.length; i++) {
+            if (words[i].length() > 0) {
+                sb.append(words[i].substring(0, 1).toUpperCase(java.util.Locale.ROOT));
+                sb.append(words[i].substring(1).toLowerCase(java.util.Locale.ROOT));
+            }
+            if (i < words.length - 1) sb.append(" ");
+        }
+        return sb.toString();
     }
 
     private void updatePanel() {
@@ -205,10 +249,10 @@ public class TooltipStudioScreen extends Screen {
         
         if (active) {
             TooltipData d = tooltips.get(selectedIdx);
-            typeBtn.setMessage(Component.literal("Type: " + d.type));
-            placeBtn.setMessage(Component.literal("Pos: " + d.place));
-            labelColBtn.setMessage(Component.literal("L.Color: " + d.lCol));
-            valColBtn.setMessage(Component.literal("V.Color: " + d.vCol));
+            typeBtn.setMessage(Component.literal("Type: " + getFriendlyName(d.type)));
+            placeBtn.setMessage(Component.literal("Pos: " + getFriendlyName(d.place)));
+            labelColBtn.setMessage(Component.literal("L.Color: " + getFriendlyName(d.lCol)));
+            valColBtn.setMessage(Component.literal("V.Color: " + getFriendlyName(d.vCol)));
             
             if (!prefixBox.isFocused()) prefixBox.setValue(d.prefix);
             if (!formatBox.isFocused()) formatBox.setValue(d.format);
@@ -238,6 +282,8 @@ public class TooltipStudioScreen extends Screen {
                 case "BLOCK_COST": valueComp = Component.literal(String.format(fmt, "1.5", "0.8")); break;
                 case "REGEN_MODIFIER": valueComp = Component.literal(String.format(fmt, "+", 25.0f, 15)); break;
                 case "ATTRIBUTE": valueComp = Component.literal(String.format(fmt, "+20%", "Max Health", 30)); break;
+                case "POISON": valueComp = Component.literal(String.format(fmt, "15.0")); break;
+                case "PENALTY_RESIST": valueComp = Component.literal(String.format(fmt, "40", 25)); break;
                 default: valueComp = Component.literal(String.format(fmt, "5.0")); break;
             }
         } catch (Exception e) {
@@ -278,16 +324,17 @@ public class TooltipStudioScreen extends Screen {
             if (d.type.equals("BLOCK_COST")) guideText = "Vars: %1$s = Base Cost, %2$s = Multiplier";
             else if (d.type.equals("REGEN_MODIFIER")) guideText = "Vars: %1$s = +/- Sign, %2$.0f = Percent, %3$d = Secs";
             else if (d.type.equals("ATTRIBUTE")) guideText = "Vars: %1$s = Value, %2$s = Stat Name, %3$d = Secs";
+            else if (d.type.equals("PENALTY_RESIST")) guideText = "Vars: %1$s = Strength, %2$d = Secs";
             
             String formatGuide = "Format: \\n creates a new line, \\t adds a tab indent";
             
             gfx.pose().pushPose();
             gfx.pose().scale(0.8f, 0.8f, 1.0f);
-            gfx.drawString(this.font, guideText, (int)((rightX + 2) / 0.8f), (int)(177 / 0.8f), 0x55FF55);
-            gfx.drawString(this.font, formatGuide, (int)((rightX + 2) / 0.8f), (int)(187 / 0.8f), 0x55FF55);
+            gfx.drawString(this.font, guideText, (int)((rightX + 2) / 0.8f), (int)(152 / 0.8f), 0x55FF55);
+            gfx.drawString(this.font, formatGuide, (int)((rightX + 2) / 0.8f), (int)(162 / 0.8f), 0x55FF55);
             gfx.pose().popPose();
 
-            int previewY = 197;
+            int previewY = 172;
             int previewH = this.height - 35 - previewY;
 
             if (previewH >= 25) {
@@ -309,6 +356,21 @@ public class TooltipStudioScreen extends Screen {
         super.render(gfx, mouseX, mouseY, partialTick);
     }
 
+    private static class ResetButton extends Button {
+        public ResetButton(int x, int y, OnPress onPress) {
+            super(x, y, 20, 20, Component.empty(), onPress, DEFAULT_NARRATION);
+            this.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Reset to Default")));
+        }
+
+        @Override
+        public void renderWidget(GuiGraphics gfx, int mouseX, int mouseY, float pt) {
+            super.renderWidget(gfx, mouseX, mouseY, pt);
+            com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+            gfx.blit(TEX, this.getX() + 2, this.getY() + 2, 0, 0, 16, 16, 16, 16);
+            com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+        }
+    }
+
     private static class TooltipData {
         String type="WEIGHT", place="BOTTOM", lCol="DARK_GRAY", vCol="WHITE", prefix="Weight: ", format="%s";
         TooltipData(String config) {
@@ -317,8 +379,8 @@ public class TooltipStudioScreen extends Screen {
             if (p.length > 1 && !p[1].isEmpty()) place = p[1].trim();
             if (p.length > 2 && !p[2].isEmpty()) lCol = p[2].trim();
             if (p.length > 3 && !p[3].isEmpty()) vCol = p[3].trim();
-            if (p.length > 4 && !p[4].isEmpty()) prefix = p[4].trim();
-            if (p.length > 5 && !p[5].isEmpty()) format = p[5].trim();
+            if (p.length > 4 && !p[4].isEmpty()) prefix = p[4];
+            if (p.length > 5 && !p[5].isEmpty()) format = p[5];
         }
         @Override public String toString() { return type+";"+place+";"+lCol+";"+vCol+";"+prefix+";"+format; }
     }
@@ -352,11 +414,11 @@ public class TooltipStudioScreen extends Screen {
                 gfx.fill(left - 2, top - 2, left + w + 2, top + h - 2, bgColor);
             }
             
-            gfx.drawString(Minecraft.getInstance().font, data.type, left + 4, top + 2, 0xFFFFFF);
+            gfx.drawString(Minecraft.getInstance().font, getFriendlyName(data.type), left + 4, top + 2, 0xFFFFFF);
             
             gfx.pose().pushPose();
             gfx.pose().scale(0.8f, 0.8f, 1.0f);
-            gfx.drawString(Minecraft.getInstance().font, data.place, (int)((left + 4) / 0.8f), (int)((top + 12) / 0.8f), 0xAAAAAA);
+            gfx.drawString(Minecraft.getInstance().font, getFriendlyName(data.place), (int)((left + 4) / 0.8f), (int)((top + 12) / 0.8f), 0xAAAAAA);
             gfx.pose().popPose();
         }
         
@@ -402,7 +464,7 @@ public class TooltipStudioScreen extends Screen {
             for (String opt : options) {
                 listWidget.addEntry(new SelectionRow(opt, opt.equals(currentSelection), () -> {
                     onSelect.accept(opt);
-                    this.minecraft.setScreen(parent); // Triggers parent's init() and updatePanel() upon return
+                    this.minecraft.setScreen(parent); 
                 }));
             }
             addWidget(listWidget);
@@ -445,7 +507,7 @@ public class TooltipStudioScreen extends Screen {
                 if (bgColor != 0) {
                     gfx.fill(left - 2, top - 2, left + w + 2, top + h - 2, bgColor);
                 }
-                gfx.drawString(Minecraft.getInstance().font, text, left + 4, top + 2, 0xFFFFFF);
+                gfx.drawString(Minecraft.getInstance().font, getFriendlyName(text), left + 4, top + 2, 0xFFFFFF);
             }
             
             @Override public boolean mouseClicked(double mx, double my, int btn) { onClick.run(); return true; }

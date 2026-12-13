@@ -230,13 +230,11 @@ public class ClientStaminaEvents {
     }
 
     @SubscribeEvent
-    public static void onRenderGuiOverlayPost(RenderGuiOverlayEvent.Post event) {
+    public static void onRenderGuiPost(net.minecraftforge.client.event.RenderGuiEvent.Post event) {
         if (!StaminaConfig.COMMON.enableStamina.get()) {
             return;
         }
-        if (event.getOverlay().id().equals(VanillaGuiOverlay.EXPERIENCE_BAR.id())) {
-            renderStaminaHUD(event.getGuiGraphics());
-        }
+        renderStaminaHUD(event.getGuiGraphics());
     }
 
     @SubscribeEvent
@@ -254,10 +252,12 @@ public class ClientStaminaEvents {
         if (player.isSpectator() && com.peakstamina.config.StaminaConfig.COMMON.disableInSpectator.get()) {
             return;
         }
+        if (hasInfiniteStamina(player)) {
+            return;
+        }
 
         net.minecraft.world.item.Item weaponItem = player.getMainHandItem().getItem();
-        if (player.getCooldowns().isOnCooldown(weaponItem)) {
-            event.setCanceled(true);
+        if (StaminaConfig.COMMON.enableAttackCooldownWhenExhausted.get() && player.getCooldowns().isOnCooldown(weaponItem)) {
             return;
         }
 
@@ -277,8 +277,7 @@ public class ClientStaminaEvents {
         if (event.isAttack()) {
             net.minecraft.world.item.Item weaponItem = mc.player.getMainHandItem().getItem();
             
-            // Cancel the input entirely if the weapon is on cooldown
-            if (mc.player.getCooldowns().isOnCooldown(weaponItem)) {
+            if (StaminaConfig.COMMON.enableAttackCooldownWhenExhausted.get() && mc.player.getCooldowns().isOnCooldown(weaponItem)) {
                 event.setCanceled(true);
                 event.setSwingHand(false);
             }
@@ -376,6 +375,10 @@ public class ClientStaminaEvents {
             return;
         }
 
+        if (!StaminaConfig.CLIENT.enableStaminaHUD.get()) {
+            return;
+        }
+
         if (mc.player.isCreative() && StaminaConfig.COMMON.disableInCreative.get()) {
             return;
         }
@@ -438,7 +441,9 @@ public class ClientStaminaEvents {
 
             boolean isRecentlyUsed = cap.staminaRegenDelay > 0;
             boolean hasPenalties = totalPenaltySum > 0.5f && StaminaConfig.CLIENT.autoHudShowOnPenalties.get();
-            boolean isBelowThreshold = displayedStamina <= (baseMax * StaminaConfig.CLIENT.autoHudThreshold.get());
+            float effectiveMax = Math.max(1.0f, baseMax - totalPenaltySum);
+            boolean isBelowThreshold = displayedStamina <= (effectiveMax * StaminaConfig.CLIENT.autoHudThreshold.get());
+            
             boolean hasBonus = displayedBonusStamina > 0.5f && StaminaConfig.CLIENT.autoHudShowOnBonus.get();
 
             boolean isActive = isRecentlyUsed || isBelowThreshold || hasPenalties || hasBonus;
@@ -489,16 +494,12 @@ public class ClientStaminaEvents {
                 isIconMode = false;
             }
 
-            // Fixed physical screen width. 
             int baseBarW = isIconMode ? 81 : StaminaConfig.CLIENT.barWidth.get();
             int sBarH = isIconMode ? 10 : StaminaConfig.CLIENT.barHeight.get();
 
-            // Calculate the scaling required to compress the bar. 
-            // Math.max guarantees the scale shrinks when max Stamina > initialMax
             float pxScale = (float) baseBarW / Math.max(initialMax, baseMax);
             int sBarW = (int) Math.ceil(baseMax * pxScale);
 
-            // Icon mode always physically renders 10 icons. The scissoring handles the compression visual.
             int totalIcons = 10;
 
             int initialMaxPx = (int) (initialMax * pxScale);
@@ -546,7 +547,6 @@ public class ClientStaminaEvents {
                     for (int i = tickInterval; i < baseMax; i += tickInterval) {
                         int tickX = sBarX + (int) (i * pxScale);
                         if (tickX > sBarX && tickX < sBarX + sBarW - 1) {
-                            // Draw a subtle dark line to divide the bar
                             gfx.fill(tickX, sBarY + 1, tickX + 1, sBarY + sBarH - 1, applyAlpha(0x66000000, renderAlpha));
                         }
                     }
@@ -817,7 +817,7 @@ public class ClientStaminaEvents {
                     }
                 }
 
-                if (fullBars > 0) {
+                if (fullBars > 0 && renderAlpha > 0.05f) {
                     String multText = (fullBars + 1) + "x";
                     gfx.pose().pushPose();
                     float scale = 0.6f;
@@ -875,7 +875,7 @@ public class ClientStaminaEvents {
                     int targetX = sBarX + renderNormalW - textWidth - 2;
                     int targetY = isIconMode ? iconY + 5 : sBarY + (sBarH / 2) - (textHeight / 2);
 
-                    if (targetX >= sBarX) {
+                    if (targetX >= sBarX && renderAlpha > 0.05f) {
                         boolean drawBorder = false;
                         try {
                             drawBorder = StaminaConfig.CLIENT.showRegenBorder.get();
@@ -891,7 +891,7 @@ public class ClientStaminaEvents {
             }
 
             // Draw Numerical Overlay
-            if (StaminaConfig.CLIENT.showNumericalReadout.get()) {
+            if (StaminaConfig.CLIENT.showNumericalReadout.get() && renderAlpha > 0.05f) {
                 float rawPenaltySum = cap.fatiguePenalty + cap.currentHungerPenalty + cap.poisonPenalty + cap.weightPenalty;
                 if (cap.penaltyValues != null) {
                     for (float penalty : cap.penaltyValues) {
@@ -902,7 +902,6 @@ public class ClientStaminaEvents {
                 float minMax = StaminaConfig.COMMON.minMaxStamina.get().floatValue();
                 int displayMax = (int) Math.max(minMax, targetMax - rawPenaltySum);
                 
-                // Clamp stamina strictly to the visible maximum, then add bonus stamina
                 float clampedStamina = Math.min(cap.stamina, displayMax);
                 int displayCurrent = (int) Math.ceil(clampedStamina + cap.bonusStamina);
                 
@@ -938,7 +937,7 @@ public class ClientStaminaEvents {
     }
 
     private static void drawIcon(GuiGraphics gfx, int x, int y, int w, int h, String text, int color, float alpha) {
-        if (text == null || text.isEmpty()) return;
+        if (text == null || text.isEmpty() || alpha <= 0.05f) return;
  
         if (text.startsWith("CUSTOM:")) {
             String iconName = text.substring(7);
@@ -1074,7 +1073,7 @@ public class ClientStaminaEvents {
         }
     }
 
-    public static String getFormattedWeight(double weight) {
+    private static WeightDisplayData getWeightUnitData() {
         com.peakstamina.config.StaminaConfig.Client.WeightUnit unit = com.peakstamina.config.StaminaConfig.CLIENT.displayUnit.get();
         double multiplier = 1.0;
         String label = "lbs";
@@ -1087,22 +1086,25 @@ public class ClientStaminaEvents {
             label = com.peakstamina.config.StaminaConfig.CLIENT.customUnitLabel.get();
         }
         
-        return String.format("%.1f %s", weight * multiplier, label);
+        return new WeightDisplayData(multiplier, label);
+    }
+
+    private static class WeightDisplayData {
+        final double multiplier;
+        final String label;
+        WeightDisplayData(double multiplier, String label) {
+            this.multiplier = multiplier;
+            this.label = label;
+        }
+    }
+
+    public static String getFormattedWeight(double weight) {
+        WeightDisplayData data = getWeightUnitData();
+        return String.format(java.util.Locale.US, "%.1f %s", weight * data.multiplier, data.label);
     }
 
     public static String getFormattedWeightDual(double current, double max) {
-        com.peakstamina.config.StaminaConfig.Client.WeightUnit unit = com.peakstamina.config.StaminaConfig.CLIENT.displayUnit.get();
-        double multiplier = 1.0;
-        String label = "lbs";
-        
-        if (unit == com.peakstamina.config.StaminaConfig.Client.WeightUnit.kg) {
-            multiplier = 0.453592;
-            label = "kg";
-        } else if (unit == com.peakstamina.config.StaminaConfig.Client.WeightUnit.CUSTOM) {
-            multiplier = com.peakstamina.config.StaminaConfig.CLIENT.customUnitMultiplier.get();
-            label = com.peakstamina.config.StaminaConfig.CLIENT.customUnitLabel.get();
-        }
-        
-        return String.format("%.1f / %.1f %s", current * multiplier, max * multiplier, label);
+        WeightDisplayData data = getWeightUnitData();
+        return String.format(java.util.Locale.US, "%.1f / %.1f %s", current * data.multiplier, max * data.multiplier, data.label);
     }
 }

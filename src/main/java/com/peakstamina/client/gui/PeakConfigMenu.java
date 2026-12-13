@@ -44,13 +44,21 @@ public class PeakConfigMenu {
             .beginSection("Core", "Depletion Rates", "Stamina drain per action. Set to 0.0 to disable. Negative values RECOVER stamina.")
             .addNumber("Core", "Sprint Drain", "Stamina drained per tick while sprinting.", 0, StaminaConfig.COMMON.depletionSprint)
             .addNumber("Core", "Jump Drain", "Stamina drained per jump.", 0, StaminaConfig.COMMON.depletionJump)
-            .addNumber("Core", "Swim Drain", "Stamina drained per tick while swimming.", 0, StaminaConfig.COMMON.depletionSwim)
             .addNumber("Core", "Climb Drain", "Stamina drained per tick while actively climbing up.", 0, StaminaConfig.COMMON.depletionClimb)
             .addNumber("Core", "Elytra Drain", "Stamina drained per tick while flying with Elytra.", 0, StaminaConfig.COMMON.depletionElytra)
             .addNumber("Core", "Block Break Drain", "Stamina drained per block broken.", 0, StaminaConfig.COMMON.depletionBlockBreak)
             .addNumber("Core", "Block Place Drain", "Stamina drained per block placed.", 0, StaminaConfig.COMMON.depletionBlockPlace)
             .addNumber("Core", "Attack Drain", "Base stamina drained per attack.", 0, StaminaConfig.COMMON.depletionAttack)
             .addNumber("Core", "Missed Attack Drain", "Stamina drained when swinging at the air (missing an attack).", 0, StaminaConfig.COMMON.depletionMissedAttack)
+
+            .beginSection("Core", "Water Mechanics", "Swimming, buoyancy, and drowning.")
+            .addNumber("Core", "Sprint Swim Drain", "Stamina drained per tick while actively sprint-swimming.", 0, StaminaConfig.COMMON.depletionSwim)
+            .addNumber("Core", "Treading Drain", "Stamina drained per tick just for staying afloat (not touching the ground).", 0, StaminaConfig.COMMON.treadingWaterDrain)
+            .addBoolean("Core", "Sink When Exhausted", "If true, players will sink and be unable to swim upwards when out of stamina.", 0, StaminaConfig.COMMON.sinkInWaterWhenExhausted)
+            .pushDependency(StaminaConfig.COMMON.sinkInWaterWhenExhausted, "Sink When Exhausted")
+            .addNumber("Core", "Exhausted Water Gravity", "How strong the downward pull is when exhausted in water (Negative value).", 0, StaminaConfig.COMMON.exhaustedWaterGravity)
+            .addNumber("Core", "Exhausted Air Drain", "Extra air lost per tick when out of stamina underwater (Panic).", 0, StaminaConfig.COMMON.exhaustedAirDrain)
+            .popDependency()
 
             .beginSection("Core", "Combat Scaling", "How weapon heaviness impacts stamina cost on successful hits.")
             .addBoolean("Core", "Cost Scales With Weight", "If true, stamina drained per attack is modified by the weapon's weight.", 0, StaminaConfig.COMMON.attackCostScalesWithWeight)
@@ -61,7 +69,8 @@ public class PeakConfigMenu {
             .addNumber("Core", "Max Multiplier", "Maximum possible stamina cost multiplier from weight scaling.", 0, StaminaConfig.COMMON.attackWeightMaxMultiplier)
             .popDependency()
 
-            .beginSection("Core", "Missed Attack Scaling", "How weapon heaviness impacts stamina cost when hitting nothing.")
+            .beginSection("Core", "Combat Scaling (Misses)", "How weapon heaviness impacts stamina cost when hitting nothing.")
+            .addBoolean("Core", "Misses Require Weapon", "If true, missed attacks only drain stamina if holding a weapon or tool.", 0, StaminaConfig.COMMON.missedAttackRequiresWeapon)
             .addBoolean("Core", "Miss Scales With Weight", "If true, missed attacks scale heavily with the weapon's weight.", 0, StaminaConfig.COMMON.missedAttackCostScalesWithWeight)
             .pushDependency(StaminaConfig.COMMON.missedAttackCostScalesWithWeight, "Miss Scales With Weight")
             .addNumber("Core", "Miss Normalizer", "Baseline weight for a 1.0x stamina cost multiplier for missed attacks.", 0, StaminaConfig.COMMON.missedAttackWeightNormalizer)
@@ -189,7 +198,7 @@ public class PeakConfigMenu {
                 " ForgeCaps.legendarysurvivaloverhaul:thirst.hydrationLevel\n" +
                 "   -> Open ForgeCaps ➡ open legendarysurvivaloverhaul:thirst ➡ grab hydrationLevel.", 0, StaminaLists.LISTS.universalPenalties)
 
-            .beginSection("Survival", "Exhaustion Debuffs", "Debuffs for completely running out of stamina.")
+            .beginSection("Survival", "Stamina Effects", "Effects based on stamina amount.")
             .addNumber("Survival", "Cooldown Duration", "Ticks the penalties persist after stamina regenerates above 0 (0 to disable)", 0, StaminaConfig.COMMON.exhaustionCooldownDuration)
             .addNumber("Survival", "Sprinting Speed Penalty", "Movement speed multiplier when exhausted sprinting (e.g. -0.5 is 50% slower).", 0, StaminaConfig.COMMON.exhaustedSpeedPenalty)
             .addStringList("Survival", "Custom Exhaustion Penalties", 
@@ -205,6 +214,18 @@ public class PeakConfigMenu {
                 "\n" +
                 "Example: minecraft:slowness;0;30\n" +
                 "Note: The mod automatically refreshes the potion effect every 10 ticks (0.5 secs) anything above that value will be a lingering penalty after they regain enough stamina.", 0, StaminaLists.LISTS.customExhaustionPenalties)
+            .addStringList("Survival", "Custom Full Stamina Buffs", 
+                "List of Attribute Buffs or Potion Effects to apply when Stamina is full (100%).\n" +
+                "Format: type;value;operation_or_time\n" +
+                "@SUGGEST[0]: Type // DYNAMIC(0:ATTRIBUTE=Attribute#0:EFFECT=Effect) | DYNAMIC(-1:ANY=ATTRIBUTE) \n" +
+                "@SUGGEST[1]: Value/Amp // DYNAMIC(0:ATTRIBUTE=Amount#0:EFFECT=Amplifier#0:ANY=Value) | DYNAMIC(0:EFFECT=INT#ANY=FLOAT)\n" +
+                "@SUGGEST[2]: Operation/Time // DYNAMIC(0:ATTRIBUTE=0=Add 1=Base 2=Tot#0:EFFECT=Duration (Ticks)#0:ANY=Time) | DYNAMIC(0:ATTRIBUTE=INT#0:EFFECT=INT#ANY=FLOAT)\n" +
+                "| Type | Value / Amp | Operation / Time |\n" +
+                "|---|---|---|\n" +
+                "| ATTRIBUTE | Amount | Operation (0=ADD, 1=MULT_BASE, 2=MULT_TOTAL) |\n" +
+                "| EFFECT | Amplifier | Duration (Ticks) |\n" +
+                "\n" +
+                "Example: minecraft:speed;0;30", 0, StaminaLists.LISTS.customFullStaminaBuffs)
 
             .beginSection("Survival", "Bonus Stamina", "Mechanics for overcharging the stamina bar.")
             .addBoolean("Survival", "Enable Excess Conversion", "Restoring stamina past the Max Stamina limit converts the excess into Bonus Stamina.", 0, StaminaConfig.COMMON.enableExcessStaminaConversion)
@@ -350,6 +371,10 @@ public class PeakConfigMenu {
             .addNumber("Compat", "Shield Expansion Parry Mult", "Multiplier for block cost when successfully parrying (0.0 = Free).", 0, StaminaLists.LISTS.shieldExpParryMult)
             .addNumber("Compat", "Shield Expansion Parry Bonus", "Amount of Bonus Stamina granted upon a successful parry.", 0, StaminaLists.LISTS.shieldExpParryBonus)
 
+            .beginSection("Compat", "Sword Blocking Mechanics", "Cost and bonus stamina for parrying with Sword Blocking Mechanics.")
+            .addNumber("Compat", "Sword Blocking Parry Mult", "Multiplier for block cost when successfully parrying with a sword (0.0 = Free).", 0, StaminaLists.LISTS.swordBlockingParryMult)
+            .addNumber("Compat", "Sword Blocking Parry Bonus", "Amount of Bonus Stamina granted upon a successful sword parry.", 0, StaminaLists.LISTS.swordBlockingParryBonus)
+
             .beginSection("Compat", "Wall-Jump TXF", "Cost for doing actions added from Wall-Jump TXF.")
             .addStringList("Compat", "Wall-Jump! TXF Action Costs", 
                 "Wall-Jump TXF Action Stamina Costs\n" +
@@ -378,6 +403,8 @@ public class PeakConfigMenu {
             //                 CLIENT TAB
             // ==========================================
             .beginSection("Client", "HUD Layout", "Configure dimensions, style, and positioning.")
+            .addBoolean("Client", "Enable Stamina HUD", "If false, the main stamina bar/icon overlay will be completely hidden.", 0, StaminaConfig.CLIENT.enableStaminaHUD)
+            .pushDependency(StaminaConfig.CLIENT.enableStaminaHUD, "Enable Stamina HUD")
             .addEnum("Client", "HUD Style", "The style of the HUD. BAR is horizontal, ICON is vertical.", 0, StaminaConfig.CLIENT.hudStyle, StaminaConfig.Client.HudStyle.class)
             .addBoolean("Client", "Show Icons", "Whether to render text/emoji icons on the stamina bar penalty zones.", 0, StaminaConfig.CLIENT.showIcons)
             .addBoolean("Client", "Show Numbers", "Draw a numerical text readout (e.g., 100 / 100) on the stamina HUD.", 0, StaminaConfig.CLIENT.showNumericalReadout)
@@ -395,7 +422,9 @@ public class PeakConfigMenu {
             .addNumber("Client", "Icon Y Offset", "Y offset for the Stamina HUD in ICON mode.", 0, StaminaConfig.CLIENT.iconYOffset)
             .addEnum("Client", "Regen Indicator Style", "Whether to use the DEFAULT (>>>), CUSTOM (textures), or OFF.", 0, StaminaConfig.CLIENT.regenIndicatorStyle, StaminaConfig.RegenIndicatorStyle.class)
             .addBoolean("Client", "Show Regen Border", "If true, draws a slightly dark border around the regen indicators (>).", 0, StaminaConfig.CLIENT.showRegenBorder)
+            .popDependency()
 
+            .pushDependency(StaminaConfig.CLIENT.enableStaminaHUD, "Enable Stamina HUD")
             .beginSection("Client", "Colors", "Decimal color codes for the bar elements (e.g. 16711680 is Red).")
             .addNumber("Client", "Color Background", "Color of the empty stamina track.", 0, StaminaConfig.CLIENT.colorBackground)
             .addNumber("Client", "Color Safe", "Color of stamina when high.", 0, StaminaConfig.CLIENT.colorSafe)
@@ -409,6 +438,7 @@ public class PeakConfigMenu {
             .addNumber("Client", "Color Bonus Bottom", "Bottom gradient color for Bonus Stamina (RGB). Default: Dark Orange", 0, StaminaConfig.CLIENT.colorBonusBottom)
             .addNumber("Client", "Color Bonus Highlight", "Color of the highlight sheen (RGB). Default: White", 0, StaminaConfig.CLIENT.colorBonusHighlight)
             .addNumber("Client", "Bonus Highlight Alpha", "Opacity of the highlight sheen (0-255). 0 = Invisible, 255 = Solid.", 0, StaminaConfig.CLIENT.bonusHighlightAlpha)
+            .popDependency()
 
             .beginSection("Client", "Auto HUD Animations", "Dynamically hide the stamina overlay when you arent using it.")
             .addBoolean("Client", "Auto Hud Enable", "Enable hiding the stamina bar when full/not in use.", 0, StaminaConfig.CLIENT.autoHudEnable)

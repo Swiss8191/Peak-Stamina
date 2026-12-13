@@ -58,6 +58,7 @@ public class ServerStaminaHandler {
     private static List<UniversalPenaltyData> cachedUniversalPenalties = null;
     private static List<UniversalBuffData> cachedUniversalBuffs = null;
     private static List<ExhaustionPenaltyData> cachedExhaustionPenalties = null;
+    private static List<ExhaustionPenaltyData> cachedFullStaminaBuffs = null;
     private static final Map<Item, Map<String, Float>> ITEM_COST_CACHE = new HashMap<>();
     private static final Map<net.minecraft.tags.TagKey<Item>, Map<String, Float>> TAG_COST_CACHE = new HashMap<>();
 
@@ -135,10 +136,11 @@ public class ServerStaminaHandler {
     }
 
     private static class ExhaustionPenaltyData {
-
         net.minecraft.world.entity.ai.attributes.Attribute attribute;
+        MobEffect effect;
         String attrName;
         double amount;
+        int durationTicks;
         AttributeModifier.Operation operation;
         UUID uuid;
     }
@@ -147,6 +149,7 @@ public class ServerStaminaHandler {
         refreshUniversalCache(StaminaLists.LISTS.universalPenalties.get());
         refreshBuffCache(StaminaLists.LISTS.universalBuffs.get());
         refreshExhaustionCache(StaminaLists.LISTS.customExhaustionPenalties.get());
+        refreshFullStaminaBuffCache(StaminaLists.LISTS.customFullStaminaBuffs.get());
         refreshItemCostCache(StaminaLists.LISTS.itemCosts.get(), StaminaLists.LISTS.itemCostTags.get());
         refreshConsumableCache(StaminaLists.LISTS.consumableValues.get());
         ParCoolCompat.refreshCache();
@@ -177,7 +180,8 @@ public class ServerStaminaHandler {
     private static boolean hasInfiniteStamina(LivingEntity entity) {
         List<? extends String> effects = StaminaLists.LISTS.infiniteStaminaEffects.get();
         for (String id : effects) {
-            ResourceLocation loc = ResourceLocation.tryParse(id);
+            if (id == null || id.trim().isEmpty()) continue;
+            ResourceLocation loc = ResourceLocation.tryParse(id.trim());
             if (loc != null && ForgeRegistries.MOB_EFFECTS.containsKey(loc)) {
                 MobEffect effect = ForgeRegistries.MOB_EFFECTS.getValue(loc);
                 if (effect != null && entity.hasEffect(effect)) {
@@ -313,6 +317,15 @@ public class ServerStaminaHandler {
     @SubscribeEvent
     public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
         updateMaxStaminaAttribute(event.getEntity());
+
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+            if (player.server.isSingleplayer() || player.hasPermissions(2)) {
+                com.peakstamina.handlers.core.ConfigMigrator.checkAndSilentlyResolve();
+                if (com.peakstamina.handlers.core.ConfigMigrator.isOutdated()) {
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§c[Peak Stamina] Warning: Your config files are outdated! Please open the In-Game Config to migrate them."));
+                }
+            }
+        }
     }
 
     @SubscribeEvent
@@ -368,6 +381,25 @@ public class ServerStaminaHandler {
                     player.setDeltaMovement(player.getDeltaMovement().scale(speedMult));
                 }
             }
+
+            // sinking
+            if (player.isInWater() && StaminaConfig.COMMON.sinkInWaterWhenExhausted.get()) {
+                player.getCapability(StaminaCapability.INSTANCE).ifPresent(cap -> {
+                    if (cap.stamina <= 0) {
+                        Vec3 motion = player.getDeltaMovement();
+
+                        if (motion.y < 0.15) {
+                            double sinkGravity = StaminaConfig.COMMON.exhaustedWaterGravity.get();
+                            player.setDeltaMovement(motion.x, Math.min(motion.y, sinkGravity), motion.z);
+                        }
+                    }
+                });
+            }
+
+            player.getPersistentData().putDouble("peak_last_x", player.getX());
+            player.getPersistentData().putDouble("peak_last_y", player.getY());
+            player.getPersistentData().putDouble("peak_last_z", player.getZ());
+
             return;
         }
 
@@ -851,20 +883,40 @@ public class ServerStaminaHandler {
                             player.stopFallFlying();
                         }
                     }
-                } else if (player.isSwimming() && swimCost != 0) {
-                    double finalCost;
-                    if (swimCost > 0) {
-                        finalCost = swimCost * usageMult * swimMult;
-                    } else {
-                        finalCost = swimCost * actionRecoveryMult;
+                } else if (player.isInWater()) {
+                    boolean isSprintingInWater = player.isSwimming() || player.isSprinting();
+                    boolean isOnGroundUnderwater = player.onGround();
+                    
+                    float treadCost = StaminaConfig.COMMON.treadingWaterDrain.get().floatValue();
+
+                    if (isSprintingInWater && swimCost != 0) {
+                        double finalCost = (swimCost > 0) ? (swimCost * usageMult * swimMult) : (swimCost * actionRecoveryMult);
+                        
+                        if (finalCost > 0) {
+                            consumeStamina(cap, (float) finalCost);
+                        } else {
+                            cap.stamina -= (float) finalCost;
+                        }
+                        isConsuming = swimCost > 0;
+                        
+                    } else if (!isOnGroundUnderwater && treadCost != 0 && !player.getAbilities().flying) {
+                        double finalCost = (treadCost > 0) ? (treadCost * usageMult * swimMult) : (treadCost * actionRecoveryMult);
+
+                        if (finalCost > 0) {
+                            consumeStamina(cap, (float) finalCost);
+                        } else {
+                            cap.stamina -= (float) finalCost;
+                        }
+                        isConsuming = treadCost > 0;
                     }
 
-                    if (finalCost > 0) {
-                        consumeStamina(cap, (float) finalCost);
-                    } else {
-                        cap.stamina -= (float) finalCost;
+                    if (cap.stamina <= 0 && player.isUnderWater()) {
+                        int extraAirDrain = StaminaConfig.COMMON.exhaustedAirDrain.get();
+                        if (extraAirDrain > 0 && player.getAirSupply() < player.getMaxAirSupply()) {
+                            player.setAirSupply(Math.max(-20, player.getAirSupply() - extraAirDrain));
+                        }
                     }
-                    isConsuming = swimCost > 0;
+
                 } else if (player.onClimbable() && !player.isShiftKeyDown() && Math.abs(player.getDeltaMovement().y) > 0.1 && climbCost != 0) {
                     double finalCost;
                     if (climbCost > 0) {
@@ -919,8 +971,18 @@ public class ServerStaminaHandler {
                         recovery *= StaminaConfig.COMMON.recoveryClimbMult.get().floatValue();
                     } else if (player.isInWater()) {
                         recovery *= StaminaConfig.COMMON.recoveryWaterMult.get().floatValue();
-                    } else if (player.getDeltaMovement().lengthSqr() < 0.005) {
-                        recovery *= StaminaConfig.COMMON.recoveryRestMult.get().floatValue();
+                    } else {
+                        double lastX = player.getPersistentData().contains("peak_last_x") ? player.getPersistentData().getDouble("peak_last_x") : player.getX();
+                        double lastY = player.getPersistentData().contains("peak_last_y") ? player.getPersistentData().getDouble("peak_last_y") : player.getY();
+                        double lastZ = player.getPersistentData().contains("peak_last_z") ? player.getPersistentData().getDouble("peak_last_z") : player.getZ();
+                        
+                        double dx = player.getX() - lastX;
+                        double dy = player.getY() - lastY;
+                        double dz = player.getZ() - lastZ;
+
+                        if ((dx * dx + dz * dz) < 0.001 && Math.abs(dy) < 0.09) {
+                            recovery *= StaminaConfig.COMMON.recoveryRestMult.get().floatValue();
+                        }
                     }
 
                     recovery *= (float) regenMult;
@@ -952,7 +1014,8 @@ public class ServerStaminaHandler {
             }    
 
             boolean isExhausted = cap.stamina <= 0 || cap.exhaustionCooldown > 0;
-            updateCustomPenalties(player, isExhausted);
+            boolean isFullStamina = !isExhausted && cap.stamina >= cap.maxStamina - 0.001f;
+            updateCustomPenalties(player, isExhausted, isFullStamina);
 
             AttributeInstance currentStaminaAttr = player.getAttribute(StaminaAttributes.CURRENT_STAMINA.get());
             if (currentStaminaAttr != null) {
@@ -1052,7 +1115,15 @@ public class ServerStaminaHandler {
     }
 
     private static void refreshExhaustionCache(List<? extends String> configList) {
-        cachedExhaustionPenalties = new ArrayList<>();
+        cachedExhaustionPenalties = parseStatusModifierList(configList, "peak_stamina_exhaustion_");
+    }
+
+    private static void refreshFullStaminaBuffCache(List<? extends String> configList) {
+        cachedFullStaminaBuffs = parseStatusModifierList(configList, "peak_stamina_full_buff_");
+    }
+
+    private static List<ExhaustionPenaltyData> parseStatusModifierList(List<? extends String> configList, String uuidPrefix) {
+        List<ExhaustionPenaltyData> list = new ArrayList<>();
         for (String entry : configList) {
             try {
                 String[] parts = entry.split(";");
@@ -1063,25 +1134,32 @@ public class ServerStaminaHandler {
                 ExhaustionPenaltyData data = new ExhaustionPenaltyData();
                 data.attrName = parts[0].trim();
                 data.amount = Double.parseDouble(parts[1].trim());
-
-                int opId = (int) Float.parseFloat(parts[2].trim());
-                data.operation = AttributeModifier.Operation.fromValue(opId);
-                
-                if (data.operation == null) {
-                    data.operation = AttributeModifier.Operation.MULTIPLY_TOTAL;
-                }
+                int opOrDur = (int) Float.parseFloat(parts[2].trim());
 
                 ResourceLocation loc = ResourceLocation.tryParse(data.attrName);
                 if (loc != null) {
-                    data.attribute = ForgeRegistries.ATTRIBUTES.getValue(loc);
-                    if (data.attribute != null) {
-                        data.uuid = UUID.nameUUIDFromBytes(("peak_stamina_exhaustion_" + data.attrName).getBytes());
-                        cachedExhaustionPenalties.add(data);
+                    if (ForgeRegistries.ATTRIBUTES.containsKey(loc)) {
+                        data.attribute = ForgeRegistries.ATTRIBUTES.getValue(loc);
+                        data.operation = AttributeModifier.Operation.fromValue(opOrDur);
+                        if (data.operation == null) {
+                            data.operation = AttributeModifier.Operation.MULTIPLY_TOTAL;
+                        }
+                        if (data.attribute != null) {
+                            data.uuid = UUID.nameUUIDFromBytes((uuidPrefix + data.attrName).getBytes());
+                            list.add(data);
+                        }
+                    } else if (ForgeRegistries.MOB_EFFECTS.containsKey(loc)) {
+                        data.effect = ForgeRegistries.MOB_EFFECTS.getValue(loc);
+                        data.durationTicks = opOrDur;
+                        if (data.effect != null) {
+                            list.add(data);
+                        }
                     }
                 }
             } catch (Exception ignored) {
             }
         }
+        return list;
     }
 
     public static double getAttributeValue(Player player, net.minecraft.world.entity.ai.attributes.Attribute attr, double fallback) {
@@ -1111,7 +1189,7 @@ public class ServerStaminaHandler {
         }
     }
 
-    private static void updateCustomPenalties(Player player, boolean isExhausted) {
+    private static void updateCustomPenalties(Player player, boolean isExhausted, boolean isFullStamina) {
         AttributeInstance sprintAttr = player.getAttribute(StaminaAttributes.EXHAUSTED_SPRINT_SPEED.get());
         if (sprintAttr != null) {
             AttributeModifier existing = sprintAttr.getModifier(EXHAUSTED_SPEED_UUID);
@@ -1134,21 +1212,36 @@ public class ServerStaminaHandler {
             }
         }
 
-        for (ExhaustionPenaltyData data : cachedExhaustionPenalties) {
-            try {
-                AttributeInstance instance = player.getAttribute(data.attribute);
-                if (instance == null) {
-                    continue;
-                }
+        if (cachedExhaustionPenalties != null) {
+            applyStatusModifiers(player, cachedExhaustionPenalties, isExhausted, "Stamina Exhaustion Penalty");
+        }
+        if (cachedFullStaminaBuffs != null) {
+            applyStatusModifiers(player, cachedFullStaminaBuffs, isFullStamina, "Peak Stamina Full Buff");
+        }
+    }
 
-                AttributeModifier existing = instance.getModifier(data.uuid);
-                if (isExhausted) {
-                    if (existing == null) {
-                        instance.addTransientModifier(new AttributeModifier(data.uuid, "Stamina Exhaustion Penalty", data.amount, data.operation));
+    private static void applyStatusModifiers(Player player, List<ExhaustionPenaltyData> modifierList, boolean conditionMet, String modifierName) {
+        for (ExhaustionPenaltyData data : modifierList) {
+            try {
+                if (data.attribute != null) {
+                    AttributeInstance instance = player.getAttribute(data.attribute);
+                    if (instance == null) continue;
+
+                    AttributeModifier existing = instance.getModifier(data.uuid);
+                    if (conditionMet) {
+                        if (existing == null) {
+                            instance.addTransientModifier(new AttributeModifier(data.uuid, modifierName, data.amount, data.operation));
+                        }
+                    } else {
+                        if (existing != null) {
+                            instance.removeModifier(data.uuid);
+                        }
                     }
-                } else {
-                    if (existing != null) {
-                        instance.removeModifier(data.uuid);
+                } else if (data.effect != null && conditionMet) {
+                    if (player.tickCount % 10 == 0) {
+                        player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                                data.effect, data.durationTicks, (int) data.amount, false, false, true
+                        ));
                     }
                 }
             } catch (Exception ignored) {
@@ -1156,54 +1249,44 @@ public class ServerStaminaHandler {
         }
     }
 
+    public static boolean isStaminaEnabledFor(net.minecraft.world.entity.LivingEntity entity) {
+        if (!StaminaConfig.COMMON.enableStamina.get() || entity.level().isClientSide) return false;
+        if (entity instanceof Player player) {
+            if (player.isCreative() && StaminaConfig.COMMON.disableInCreative.get()) return false;
+            if (player.isSpectator() && StaminaConfig.COMMON.disableInSpectator.get()) return false;
+        }
+        return !hasInfiniteStamina(entity);
+    }
+
+    public static void processActionCost(Player player, StaminaCapability cap, float baseCost, double actionMult) {
+        double usageMult = getAttributeValue(player, StaminaAttributes.GLOBAL_STAMINA_USAGE.get(), 1.0);
+        double actionRecoveryMult = getAttributeValue(player, StaminaAttributes.STAMINA_ACTION_RECOVERY_MULTIPLIER.get(), 1.0);
+
+        double finalCost;
+        if (baseCost > 0) {
+            finalCost = baseCost * usageMult * actionMult;
+            consumeStamina(cap, (float) finalCost);
+            cap.staminaRegenDelay = getRecoveryDelay(player);
+        } else {
+            finalCost = baseCost * actionRecoveryMult;
+            cap.stamina -= (float) finalCost;
+        }
+
+        if (cap.stamina < 0) cap.stamina = 0;
+        if (cap.stamina > cap.maxStamina) cap.stamina = cap.maxStamina;
+
+        if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
+            sync(serverPlayer, cap);
+        }
+    }
+
     @SubscribeEvent
     public static void onJump(LivingEvent.LivingJumpEvent event) {
-        if (!StaminaConfig.COMMON.enableStamina.get()) {
-            return;
-        }
-        if (event.getEntity() instanceof Player p && !p.level().isClientSide) {
-            if (p.isCreative() && StaminaConfig.COMMON.disableInCreative.get()) {
-                return;
-            }
-            if (p.isSpectator() && StaminaConfig.COMMON.disableInSpectator.get()) {
-                return;
-            }
-            if (hasInfiniteStamina(event.getEntity())) {
-                return;
-            }
-
+        if (event.getEntity() instanceof Player p && isStaminaEnabledFor(p)) {
             float jumpCost = StaminaConfig.COMMON.depletionJump.get().floatValue();
-            double jumpMult = getAttributeValue(p, StaminaAttributes.JUMP_COST_MULTIPLIER.get(), 1.0);
-            double actionRecoveryMult = getAttributeValue(p, StaminaAttributes.STAMINA_ACTION_RECOVERY_MULTIPLIER.get(), 1.0);
             if (jumpCost != 0) {
-                p.getCapability(StaminaCapability.INSTANCE).ifPresent(cap -> {
-                    double finalCost;
-                    if (jumpCost > 0) {
-                        double usageMult = getAttributeValue(p, StaminaAttributes.GLOBAL_STAMINA_USAGE.get(), 1.0);
-                        finalCost = jumpCost * usageMult * jumpMult;
-                    } else {
-                        finalCost = jumpCost * actionRecoveryMult;
-                    }
-
-                    if (finalCost > 0) {
-                        consumeStamina(cap, (float) finalCost);
-                    } else {
-                        cap.stamina -= (float) finalCost;
-                    }
-
-                    if (cap.stamina < 0) {
-                        cap.stamina = 0;
-                    }
-                    if (cap.stamina > cap.maxStamina) {
-                        cap.stamina = cap.maxStamina;
-                    }
-
-                    if (jumpCost > 0) {
-                        cap.staminaRegenDelay = getRecoveryDelay(p);
-                    }
-
-                    sync((net.minecraft.server.level.ServerPlayer) p, cap);
-                });
+                double jumpMult = getAttributeValue(p, StaminaAttributes.JUMP_COST_MULTIPLIER.get(), 1.0);
+                p.getCapability(StaminaCapability.INSTANCE).ifPresent(cap -> processActionCost(p, cap, jumpCost, jumpMult));
             }
         }
     }
@@ -1225,7 +1308,9 @@ public class ServerStaminaHandler {
             return;
         }
 
-        net.minecraft.world.item.Item weaponItem = player.getMainHandItem().getItem();
+        net.minecraft.world.InteractionHand hand = player.swingingArm != null ? player.swingingArm : net.minecraft.world.InteractionHand.MAIN_HAND;
+        ItemStack weapon = player.getItemInHand(hand);
+        net.minecraft.world.item.Item weaponItem = weapon.getItem();
 
         if (player.getCooldowns().isOnCooldown(weaponItem)) {
             event.setCanceled(true);
@@ -1235,7 +1320,6 @@ public class ServerStaminaHandler {
         float attackCost = StaminaConfig.COMMON.depletionAttack.get().floatValue();
 
         if (StaminaConfig.COMMON.attackCostScalesWithWeight.get()) {
-            ItemStack weapon = player.getMainHandItem();
             double wepWeight = WeightHandler.getItemWeight(weapon, StaminaConfig.COMMON.autoWeightBase.get()) / Math.max(1, weapon.getCount());
             
             double normalizer = StaminaConfig.COMMON.attackWeightNormalizer.get();
@@ -1248,7 +1332,7 @@ public class ServerStaminaHandler {
             attackCost *= (float) weightMult;
         }
 
-        attackCost = applyTirelessDiscount(player.getMainHandItem(), attackCost);
+        attackCost = applyTirelessDiscount(weapon, attackCost);
         
         double attackMult = getAttributeValue(player, StaminaAttributes.ATTACK_COST_MULTIPLIER.get(), 1.0);
         double actionRecoveryMult = getAttributeValue(player, StaminaAttributes.STAMINA_ACTION_RECOVERY_MULTIPLIER.get(), 1.0);
@@ -1302,61 +1386,18 @@ public class ServerStaminaHandler {
 
     @SubscribeEvent
     public static void onBlockBroken(BlockEvent.BreakEvent event) {
-        if (!StaminaConfig.COMMON.enableStamina.get()) {
-            return;
-        }
         Player player = event.getPlayer();
-        if (player.isCreative() && StaminaConfig.COMMON.disableInCreative.get()) {
-            return;
-        }
-        if (player.isSpectator() && StaminaConfig.COMMON.disableInSpectator.get()) {
-            return;
-        }
-        if (hasInfiniteStamina(player)) {
-            return;
-        }
-
-        if (!player.level().isClientSide) {
+        if (isStaminaEnabledFor(player)) {
             float breakCost = StaminaConfig.COMMON.depletionBlockBreak.get().floatValue();
-            
-            // Apply Tireless Discount
-            breakCost = applyTirelessDiscount(player.getMainHandItem(), breakCost);
-            
-            double breakMult = getAttributeValue(player, StaminaAttributes.BLOCK_BREAK_COST_MULTIPLIER.get(), 1.0);
 
+            net.minecraft.world.InteractionHand hand = player.swingingArm != null ? player.swingingArm : net.minecraft.world.InteractionHand.MAIN_HAND;
+            breakCost = applyTirelessDiscount(player.getItemInHand(hand), breakCost);
+            
             if (breakCost != 0) {
+                double breakMult = getAttributeValue(player, StaminaAttributes.BLOCK_BREAK_COST_MULTIPLIER.get(), 1.0);
                 final float finalBreakCost = breakCost;
                 
-                player.getCapability(StaminaCapability.INSTANCE).ifPresent(cap -> {
-                    double usageMult = getAttributeValue(player, StaminaAttributes.GLOBAL_STAMINA_USAGE.get(), 1.0);
-                    double actionRecoveryMult = getAttributeValue(player, StaminaAttributes.STAMINA_ACTION_RECOVERY_MULTIPLIER.get(), 1.0);
-
-                    double finalCost;
-                    if (finalBreakCost > 0) {
-                        finalCost = finalBreakCost * usageMult * breakMult;
-                    } else {
-                        finalCost = finalBreakCost * actionRecoveryMult;
-                    }
-
-                    if (finalCost > 0) {
-                        consumeStamina(cap, (float) finalCost);
-                    } else {
-                        cap.stamina -= (float) finalCost;
-                    }
-
-                    if (cap.stamina < 0) {
-                        cap.stamina = 0;
-                    }
-                    if (cap.stamina > cap.maxStamina) {
-                        cap.stamina = cap.maxStamina;
-                    }
-
-                    if (finalBreakCost > 0) {
-                        cap.staminaRegenDelay = getRecoveryDelay(player);
-                    }
-
-                    sync((net.minecraft.server.level.ServerPlayer) player, cap);
-                });
+                player.getCapability(StaminaCapability.INSTANCE).ifPresent(cap -> processActionCost(player, cap, finalBreakCost, breakMult));
             }
         }
     }
@@ -1452,51 +1493,11 @@ public class ServerStaminaHandler {
 
     @SubscribeEvent
     public static void onBlockPlaced(net.minecraftforge.event.level.BlockEvent.EntityPlaceEvent event) {
-        if (!StaminaConfig.COMMON.enableStamina.get()) {
-            return;
-        }
-        if (event.getEntity() instanceof Player player && !player.level().isClientSide) {
-            if (player.isCreative() && StaminaConfig.COMMON.disableInCreative.get()) {
-                return;
-            }
-            if (player.isSpectator() && StaminaConfig.COMMON.disableInSpectator.get()) {
-                return;
-            }
-            if (hasInfiniteStamina(player)) {
-                return;
-            }
-
+        if (event.getEntity() instanceof Player p && isStaminaEnabledFor(p)) {
             float placeCost = StaminaConfig.COMMON.depletionBlockPlace.get().floatValue();
-            double placeMult = getAttributeValue(player, StaminaAttributes.BLOCK_PLACE_COST_MULTIPLIER.get(), 1.0);
-            double actionRecoveryMult = getAttributeValue(player, StaminaAttributes.STAMINA_ACTION_RECOVERY_MULTIPLIER.get(), 1.0);
             if (placeCost != 0) {
-                player.getCapability(StaminaCapability.INSTANCE).ifPresent(cap -> {
-                    double finalCost;
-                    if (placeCost > 0) {
-                        double usageMult = getAttributeValue(player, StaminaAttributes.GLOBAL_STAMINA_USAGE.get(), 1.0);
-                        finalCost = placeCost * usageMult * placeMult;
-                    } else {
-                        finalCost = placeCost * actionRecoveryMult;
-                    }
-
-                    if (finalCost > 0) {
-                        consumeStamina(cap, (float) finalCost);
-                    } else {
-                        cap.stamina -= (float) finalCost;
-                    }
-
-                    if (cap.stamina < 0) {
-                        cap.stamina = 0;
-                    }
-                    if (cap.stamina > cap.maxStamina) {
-                        cap.stamina = cap.maxStamina;
-                    }
-
-                    if (placeCost > 0) {
-                        cap.staminaRegenDelay = getRecoveryDelay(player);
-                    }
-                    sync((net.minecraft.server.level.ServerPlayer) player, cap);
-                });
+                double placeMult = getAttributeValue(p, StaminaAttributes.BLOCK_PLACE_COST_MULTIPLIER.get(), 1.0);
+                p.getCapability(StaminaCapability.INSTANCE).ifPresent(cap -> processActionCost(p, cap, placeCost, placeMult));
             }
         }
     }
@@ -1663,13 +1664,106 @@ public class ServerStaminaHandler {
 
     @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
     public static void onShieldExpansionFallback(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
+        boolean shieldExpLoaded = com.peakstamina.compat.shieldexp.ShieldExpansionCompat.isLoaded();
+        boolean swordBlockLoaded = com.peakstamina.compat.swordblocking.SwordBlockingCompat.isLoaded();
 
-        if (!com.peakstamina.compat.shieldexp.ShieldExpansionCompat.isLoaded()) return;
-        
+        if (!shieldExpLoaded && !swordBlockLoaded) return;
         if (!(event.getEntity() instanceof net.minecraft.world.entity.player.Player player)) return;
         if (player.level().isClientSide) return;
         if (!com.peakstamina.config.StaminaConfig.COMMON.enableStamina.get()) return;
+        if (player.isCreative() && com.peakstamina.config.StaminaConfig.COMMON.disableInCreative.get()) return;
+        if (player.isSpectator() && com.peakstamina.config.StaminaConfig.COMMON.disableInSpectator.get()) return;
         if (hasInfiniteStamina(player)) return;
+
+        // Handle Sword Blocking Mechanics
+        if (swordBlockLoaded && com.peakstamina.compat.swordblocking.SwordBlockingCompat.isSwordBlocking(player)) {
+            if (event.getAmount() <= 0.0F || !com.peakstamina.compat.swordblocking.SwordBlockingCompat.canBlockDamage(player, event.getSource())) {
+                return;
+            }
+
+            boolean isSwordParrying = com.peakstamina.compat.swordblocking.SwordBlockingCompat.isParrying(player);
+            net.minecraft.world.item.ItemStack swordStack = player.getUseItem();
+            net.minecraft.world.item.Item usedItem = swordStack.getItem();
+
+            float[] values = getShieldValues(usedItem);
+            float baseCost = values[0];
+            float multiplier = values[1];
+
+            float damage = event.getAmount();
+            float cost = baseCost + (damage * multiplier);
+            cost = applyTirelessDiscount(swordStack, cost);
+
+            if (isSwordParrying) {
+                double parryCostMult = getAttributeValue(player, StaminaAttributes.SWORDBLOCKING_PARRY_COST_MULTIPLIER.get(), 1.0);
+                cost *= (float) (com.peakstamina.config.StaminaLists.LISTS.swordBlockingParryMult.get() * parryCostMult);
+            }
+
+            final float finalSwordCost = cost;
+            if (finalSwordCost != 0 || isSwordParrying) {
+                player.getCapability(StaminaCapability.INSTANCE).ifPresent(cap -> {
+                    double usageMult = getAttributeValue(player, StaminaAttributes.GLOBAL_STAMINA_USAGE.get(), 1.0);
+                    double actionRecoveryMult = getAttributeValue(player, StaminaAttributes.STAMINA_ACTION_RECOVERY_MULTIPLIER.get(), 1.0);
+                    double blockMult = getAttributeValue(player, StaminaAttributes.SHIELD_BLOCK_COST_MULTIPLIER.get(), 1.0);
+
+                    double finalCostCalc = 0;
+                    if (finalSwordCost > 0) {
+                        finalCostCalc = finalSwordCost * usageMult * blockMult;
+                    } else if (finalSwordCost < 0) {
+                        finalCostCalc = finalSwordCost * actionRecoveryMult;
+                    }
+
+                    if (finalCostCalc > 0) {
+                        consumeStamina(cap, (float) finalCostCalc);
+                    } else if (finalCostCalc < 0) {
+                        cap.stamina -= (float) finalCostCalc;
+                    }
+
+                    if (isSwordParrying) {
+                        double bonusToAdd = com.peakstamina.config.StaminaLists.LISTS.swordBlockingParryBonus.get();
+                        double bonusGainMult = getAttributeValue(player, StaminaAttributes.SWORDBLOCKING_BONUS_GAIN_MULTIPLIER.get(), 1.0);
+                        bonusToAdd *= bonusGainMult;
+
+                        if (bonusToAdd > 0) {
+                            cap.bonusStamina += (float) bonusToAdd;
+                            double capacityMult = getAttributeValue(player, StaminaAttributes.BONUS_STAMINA_CAPACITY.get(), 1.0);
+                            float maxBonus = cap.maxStamina * (float) capacityMult;
+                            if (cap.bonusStamina > maxBonus) {
+                                cap.bonusStamina = maxBonus;
+                            }
+                            double delayMult = getAttributeValue(player, StaminaAttributes.BONUS_STAMINA_DECAY_DELAY.get(), 1.0);
+                            cap.bonusStaminaDecayTimer = (int) (com.peakstamina.config.StaminaConfig.COMMON.bonusStaminaDecayDelay.get() * delayMult);
+                        }
+                    }
+
+                    if (cap.stamina < 0) {
+                        cap.stamina = 0;
+                    }
+                    if (cap.stamina > cap.maxStamina) {
+                        cap.stamina = cap.maxStamina;
+                    }
+
+                    if (finalSwordCost > 0) {
+                        cap.staminaRegenDelay = getRecoveryDelay(player);
+                    }
+
+                    if (cap.stamina <= 0 && finalSwordCost > 0) {
+                        player.stopUsingItem();
+                        int cd = com.peakstamina.config.StaminaConfig.COMMON.itemInterruptionCooldown.get();
+                        if (cd > 0) {
+                            player.getCooldowns().addCooldown(usedItem, cd);
+                        }
+                    }
+
+                    if (!player.level().isClientSide) {
+                        sync((net.minecraft.server.level.ServerPlayer) player, cap);
+                    }
+                });
+            }
+            return;
+        }
+
+        // Handle Shield Expansion
+        if (!shieldExpLoaded) return;
 
         // Ignore unblockable damage
         if (event.getSource().getDirectEntity() == null || 

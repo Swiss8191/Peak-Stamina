@@ -56,6 +56,7 @@ public class StaminaConfig {
 
     public static class Common {
 
+        public ForgeConfigSpec.ConfigValue<String> configVersion;
         public ForgeConfigSpec.BooleanValue enableStamina;
         public ForgeConfigSpec.BooleanValue disableInCreative;
         public ForgeConfigSpec.BooleanValue disableInSpectator;
@@ -72,6 +73,11 @@ public class StaminaConfig {
         public ForgeConfigSpec.DoubleValue depletionBlockPlace;
         public ForgeConfigSpec.DoubleValue depletionSwim;
         public ForgeConfigSpec.DoubleValue depletionClimb;
+        
+        public ForgeConfigSpec.DoubleValue treadingWaterDrain;
+        public ForgeConfigSpec.BooleanValue sinkInWaterWhenExhausted;
+        public ForgeConfigSpec.DoubleValue exhaustedWaterGravity;
+        public ForgeConfigSpec.IntValue exhaustedAirDrain;
         public ForgeConfigSpec.IntValue itemInterruptionCooldown;
 
         public ForgeConfigSpec.BooleanValue enableAttackCooldownWhenExhausted;
@@ -83,6 +89,7 @@ public class StaminaConfig {
         public ForgeConfigSpec.DoubleValue attackWeightMinMultiplier;
         public ForgeConfigSpec.DoubleValue attackWeightMaxMultiplier;
 
+        public ForgeConfigSpec.BooleanValue missedAttackRequiresWeapon;
         public ForgeConfigSpec.BooleanValue missedAttackCostScalesWithWeight;
         public ForgeConfigSpec.DoubleValue missedAttackWeightNormalizer;
         public ForgeConfigSpec.DoubleValue missedAttackWeightScaleFactor;
@@ -164,6 +171,8 @@ public class StaminaConfig {
         }
 
         private void initGeneral(ForgeConfigSpec.Builder builder) {
+            configVersion = builder.comment("Internal version of the config. DO NOT CHANGE.").define("configVersion", "0.0.0");
+
             builder.push("General");
             enableStamina = builder.comment(" Set to false to completely disable the stamina system").define("enableStamina", true);
             disableInCreative = builder.comment(" If true, players in Creative mode will not consume or use the stamina system.").define("disableInCreative", true);
@@ -195,6 +204,13 @@ public class StaminaConfig {
             depletionSwim = builder.comment(" Stamina drained per tick while swimming. Set to 0.0 to disable. Set to negative to gain stamina").defineInRange("depletionSwim", 0.05, -100.0, 100.0);
             depletionClimb = builder.comment(" Stamina drained per tick while climbing. Set to 0.0 to disable. Set to negative to gain stamina").defineInRange("depletionClimb", 0.7, -100.0, 100.0);
             builder.pop();
+
+            builder.push("Water Mechanics");
+            treadingWaterDrain = builder.comment(" Stamina drained per tick just for staying afloat (not touching the ground and just treading in water).").defineInRange("treadingWaterDrain", 0.015, 0.0, 100.0);
+            sinkInWaterWhenExhausted = builder.comment(" If true, players will sink and be unable to swim upwards when their stamina reaches 0.").define("sinkInWaterWhenExhausted", true);
+            exhaustedWaterGravity = builder.comment(" How strong the downward pull is when exhausted in water (Negative value).").defineInRange("exhaustedWaterGravity", -0.005, -1.0, 0.0);
+            exhaustedAirDrain = builder.comment(" Extra air lost per tick when out of stamina underwater. 1 = 20 extra air lost per second.").defineInRange("exhaustedAirDrain", 1, 0, 100);
+            builder.pop();
         }
 
         private void initCombat(ForgeConfigSpec.Builder builder) {
@@ -205,7 +221,8 @@ public class StaminaConfig {
             attackWeightMinMultiplier = builder.comment(" The minimum possible stamina cost multiplier from weight scaling. Prevents light weapons from becoming free.").defineInRange("attackWeightMinMultiplier", 0.4, 0.0, 1.0);
             attackWeightMaxMultiplier = builder.comment(" The maximum possible stamina cost multiplier from weight scaling. Prevents excessively heavy weapons from draining all stamina instantly.").defineInRange("attackWeightMaxMultiplier", 5.0, 1.0, 100.0);
 
-            missedAttackCostScalesWithWeight = builder.comment("", " If true, the stamina drained per missed attack is modified by the weapon's weight.").define("missedAttackCostScalesWithWeight", true);
+            missedAttackRequiresWeapon = builder.comment(" If true, missed attacks only drain stamina if holding a weapon or tool (Swords, Pickaxes, etc).").define("missedAttackRequiresWeapon", false);
+            missedAttackCostScalesWithWeight = builder.comment(" If true, the stamina drained per missed attack is modified by the weapon's weight.").define("missedAttackCostScalesWithWeight", true);
             missedAttackWeightNormalizer = builder.comment(" The baseline weapon weight that results in exactly a 1.0x stamina cost multiplier for missed attacks.").defineInRange("missedAttackWeightNormalizer", 3.0, 0.1, 1000.0);
             missedAttackWeightScaleFactor = builder.comment(" How intensely weight affects the missed attack cost.").defineInRange("missedAttackWeightScaleFactor", 1.0, 0.0, 10.0);
             missedAttackWeightMinMultiplier = builder.comment(" The minimum possible stamina cost multiplier for missed attacks.").defineInRange("missedAttackWeightMinMultiplier", 0.4, 0.0, 1.0);
@@ -343,6 +360,8 @@ public class StaminaConfig {
 
     public static class Client {
 
+        public final ForgeConfigSpec.ConfigValue<String> configVersion;
+
         public enum HudStyle {
             BAR,
             ICON
@@ -354,6 +373,7 @@ public class StaminaConfig {
             CUSTOM
         }
 
+        public final ForgeConfigSpec.ConfigValue<Boolean> enableStaminaHUD;
         public final ForgeConfigSpec.EnumValue<HudStyle> hudStyle;
         public final ForgeConfigSpec.IntValue barXOffset;
         public final ForgeConfigSpec.IntValue barYOffset;
@@ -410,7 +430,6 @@ public class StaminaConfig {
         public final ForgeConfigSpec.ConfigValue<String> activeBuffsButtonLabel;
         public final ForgeConfigSpec.BooleanValue activeBuffsShowIcons;
 
-        // Tooltip Configs
         public final ForgeConfigSpec.BooleanValue enableTooltips;
         public final ForgeConfigSpec.BooleanValue advancedTooltipsOnly;
         public final ForgeConfigSpec.BooleanValue colorCodeBuffs;
@@ -418,7 +437,10 @@ public class StaminaConfig {
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> customTooltips;
 
         public Client(ForgeConfigSpec.Builder builder) {
+            configVersion = builder.comment("Internal version of the config. DO NOT CHANGE.").define("configVersion", "0.0.0");
+
             builder.push("HUD Layout");
+            enableStaminaHUD = builder.comment("Enable the Stamina HUD overlay").define("enableStaminaHUD", true);
             hudStyle = builder.comment(" The style of the HUD. BAR is horizontal, ICON is vertical.").defineEnum("hudStyle", HudStyle.BAR);
             barXOffset = builder.comment("X offset for the Stamina HUD in BAR mode.").defineInRange("barXOffset", 0, -5000, 5000);
             barYOffset = builder.comment("Y offset for the Stamina HUD in BAR mode.").defineInRange("barYOffset", 1, -5000, 5000);
@@ -535,6 +557,7 @@ public class StaminaConfig {
                     "peakstamina:missed_attack_cost_multiplier",
                     "peakstamina:shield_block_cost_multiplier",
                     "peakstamina:shieldexp_parry_cost_multiplier",
+                    "peakstamina:swordblocking_parry_cost_multiplier",
                     "peakstamina:item_cost_multiplier",
                     "peakstamina:block_break_cost_multiplier",
                     "peakstamina:block_place_cost_multiplier",
@@ -552,23 +575,25 @@ public class StaminaConfig {
                     " Format: 'CONTENT_TYPE;PLACEMENT;LABEL_COLOR;VALUE_COLOR;PREFIX;SUFFIX'",
                     " ",
                     " Available Content: WEIGHT, ATTACK_COST, MISSED_ATTACK_COST, USE_COST, TICK_COST, BLOCK_COST,",
-                    "                    INSTANT_STAMINA, BONUS_STAMINA, REGEN_MODIFIER, CURES, ATTRIBUTE",
+                    "                    INSTANT_STAMINA, BONUS_STAMINA, REGEN_MODIFIER, CURES, ATTRIBUTE, POISON, PENALTY_RESIST",
                     " Available Placements: BOTTOM, BELOW_NAME",
                     " Colors: BLACK, DARK_BLUE, DARK_GREEN, DARK_AQUA, DARK_RED, DARK_PURPLE, GOLD, GRAY, DARK_GRAY, BLUE, GREEN, AQUA, RED, LIGHT_PURPLE, YELLOW, WHITE",
                     " ",
                     " Note: You can press Enter to format this list vertically in this file!"
             ).defineList("customTooltips", java.util.Arrays.asList(
-                    "WEIGHT;BOTTOM;DARK_GRAY;WHITE;Weight: ;",
-                    "ATTACK_COST;BOTTOM;DARK_GRAY;WHITE;Attack Cost: ;",
-                    "BLOCK_COST;BOTTOM;DARK_GRAY;WHITE;Block Cost: ;",
-                    "USE_COST;BOTTOM;DARK_GRAY;WHITE;Use Cost: ;",
-                    "TICK_COST;BOTTOM;DARK_GRAY;WHITE;Active Cost: ;/t",
-                    "MISSED_ATTACK_COST;BOTTOM;DARK_GRAY;WHITE;Miss Cost: ;",
-                    "INSTANT_STAMINA;BOTTOM;DARK_GRAY;GREEN;Restores: ; Stamina",
-                    "BONUS_STAMINA;BOTTOM;DARK_GRAY;GOLD;Bonus: ; Stamina",
-                    "ATTRIBUTE;BOTTOM;DARK_GRAY;AQUA;Buff: ;",
-                    "REGEN_MODIFIER;BOTTOM;DARK_GRAY;YELLOW;Regen: ;",
-                    "CURES;BOTTOM;DARK_GRAY;WHITE;Cures: ;"
+                    "WEIGHT;BOTTOM;DARK_GRAY;WHITE;Weight: ;%s",
+                    "ATTACK_COST;BOTTOM;DARK_GRAY;WHITE;Attack Cost: ;%s",
+                    "BLOCK_COST;BOTTOM;DARK_GRAY;WHITE;Block Cost: ;%1$s + (Dmg * %2$s)",
+                    "USE_COST;BOTTOM;DARK_GRAY;WHITE;Use Cost: ;%s",
+                    "TICK_COST;BOTTOM;DARK_GRAY;WHITE;Active Cost: ;%s/t",
+                    "MISSED_ATTACK_COST;BOTTOM;DARK_GRAY;WHITE;Miss Cost: ;%s",
+                    "INSTANT_STAMINA;BOTTOM;DARK_GRAY;GREEN;Restores: ;%s Stamina",
+                    "BONUS_STAMINA;BOTTOM;DARK_GRAY;GOLD;Bonus: ;+%s Stamina",
+                    "ATTRIBUTE;BOTTOM;DARK_GRAY;AQUA;Buff: ; ▪ %1$s %2$s (%3$ds)",
+                    "REGEN_MODIFIER;BOTTOM;DARK_GRAY;YELLOW;Regen: ;%1$s%2$.0f%% (%3$ds)",
+                    "CURES;BOTTOM;DARK_GRAY;WHITE;Cures: ;%s",
+                    "POISON;BOTTOM;DARK_GRAY;DARK_RED;Poison Penalty: ;+%s",
+                    "PENALTY_RESIST;BOTTOM;DARK_GRAY;LIGHT_PURPLE;Penalty Resistance: ;+%1$s%% (%2$ds)"
             ), obj -> obj instanceof String);
             builder.pop();
         }

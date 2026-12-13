@@ -12,12 +12,15 @@ import com.peakstamina.compat.packedup.PackedUpCompat;
 import com.peakstamina.compat.parcool.ParCoolCompat;
 import com.peakstamina.compat.parcool.ParCoolClientCompat;
 import com.peakstamina.compat.shieldexp.ShieldExpansionCompat;
+import com.peakstamina.compat.swordblocking.SwordBlockingCompat;
 import com.peakstamina.compat.walljump.WallJumpCompat;
 import com.peakstamina.compat.walljump.WallJumpClientCompat;
 import com.peakstamina.compat.elenaidodge2.ElenaiDodgeCompat;
 import com.peakstamina.compat.elenaidodge2.ElenaiDodgeClientCompat;
 import com.peakstamina.compat.feathers.FeathersCompat;
 import com.peakstamina.compat.feathers.FeathersClientCompat;
+import com.peakstamina.compat.dualwielding.DualWieldingCompat;
+import com.peakstamina.compat.dualwielding.DualWieldingClientCompat;
 
 import com.peakstamina.config.ExperimentalConfig;
 import com.peakstamina.config.StaminaConfig;
@@ -63,7 +66,7 @@ public class peakStaminaMod {
         com.peakstamina.registry.StaminaEnchantments.ENCHANTMENTS.register(modEventBus);
         modEventBus.addListener(this::attachAttributes);
         modEventBus.addListener(this::registerCaps);
-        
+
         StaminaNetwork.register();
 
         if (FMLEnvironment.dist == Dist.CLIENT) {
@@ -93,12 +96,20 @@ public class peakStaminaMod {
             ShieldExpansionCompat.init();
         }
 
+        if (net.minecraftforge.fml.ModList.get().isLoaded("swordblockingmechanics")) {
+            SwordBlockingCompat.init();
+        }
+
         if (net.minecraftforge.fml.ModList.get().isLoaded("elenaidodge2")) {
             ElenaiDodgeCompat.init();
         }
 
         if (net.minecraftforge.fml.ModList.get().isLoaded("feathers")) {
             FeathersCompat.init();
+        }
+
+        if (net.minecraftforge.fml.ModList.get().isLoaded("dualwielding")) {
+            DualWieldingCompat.init();
         }
 
         if (FMLEnvironment.dist == Dist.CLIENT) {
@@ -116,6 +127,10 @@ public class peakStaminaMod {
 
             if (net.minecraftforge.fml.ModList.get().isLoaded("feathers")) {
                 FeathersClientCompat.init();
+            }
+
+            if (net.minecraftforge.fml.ModList.get().isLoaded("dualwielding")) {
+                DualWieldingClientCompat.init();
             }
         }
     }
@@ -179,6 +194,8 @@ public class peakStaminaMod {
         event.add(net.minecraft.world.entity.EntityType.PLAYER, StaminaAttributes.PARCOOL_COST_MULTIPLIER.get());
         event.add(net.minecraft.world.entity.EntityType.PLAYER, StaminaAttributes.SHIELDEXP_BONUS_GAIN_MULTIPLIER.get());
         event.add(net.minecraft.world.entity.EntityType.PLAYER, StaminaAttributes.SHIELDEXP_PARRY_COST_MULTIPLIER.get());
+        event.add(net.minecraft.world.entity.EntityType.PLAYER, StaminaAttributes.SWORDBLOCKING_BONUS_GAIN_MULTIPLIER.get());
+        event.add(net.minecraft.world.entity.EntityType.PLAYER, StaminaAttributes.SWORDBLOCKING_PARRY_COST_MULTIPLIER.get());
         event.add(net.minecraft.world.entity.EntityType.PLAYER, StaminaAttributes.WALLJUMPTXF_COST_MULTIPLIER.get());
         event.add(net.minecraft.world.entity.EntityType.PLAYER, StaminaAttributes.ELENAIDODGE2_COST_MULTIPLIER.get());
     }

@@ -1,9 +1,11 @@
 package com.peakstamina.config;
 
-import net.minecraftforge.common.ForgeConfigSpec;
-import org.apache.commons.lang3.tuple.Pair;
 import java.util.Arrays;
 import java.util.List;
+
+import org.apache.commons.lang3.tuple.Pair;
+
+import net.minecraftforge.common.ForgeConfigSpec;
 
 public class ExperimentalConfig {
 
@@ -18,6 +20,8 @@ public class ExperimentalConfig {
     }
 
     public static class Experimental {
+
+        public ForgeConfigSpec.ConfigValue<String> configVersion;
 
         private static final List<String> DEFAULT_PROFILES = Arrays.asList(
                 "MeleeTired; minecraft:generic.movement_speed=-0.40, minecraft:generic.attack_damage=-0.4",
@@ -44,11 +48,14 @@ public class ExperimentalConfig {
         );
 
         private static final List<String> DEFAULT_ACTION_HOOKS = Arrays.asList(
-                "MOUNT; minecraft:horse; 12.0",
-                "INTERACT_ENTITY; minecraft:villager; 1.0", 
-                "HURT; fall; 10.0",
-                "FISH; ANY; 15.0"
-        );
+            "MOUNT; minecraft:horse; 12.0",
+            "INTERACT_ENTITY; minecraft:villager; 1.0", 
+            "HURT; fall; 10.0",
+            "FISH; ANY; 15.0",
+            "KILL_ENTITY; ANY; -10.0",
+            "INTERACT_BLOCK; minecraft:anvil; 5.0",
+            "BREAK_BLOCK_SPECIFIC; minecraft:obsidian; 20.0"
+    );
 
         public ForgeConfigSpec.ConfigValue<Boolean> enableMobStamina;
         public ForgeConfigSpec.ConfigValue<Boolean> enableExhaustionParticles;
@@ -57,6 +64,8 @@ public class ExperimentalConfig {
         public ForgeConfigSpec.ConfigValue<List<? extends String>> customActionHooks;
 
         public Experimental(ForgeConfigSpec.Builder builder) {
+            configVersion = builder.comment("Internal version of the config. DO NOT CHANGE.").define("configVersion", "0.0.0");
+
             builder.comment("Experimental features! These may impact performance or balance, use with caution.");
             
             initEntityStamina(builder);
